@@ -4,12 +4,16 @@ export interface StoredPage {
   file: string
   width: number
   height: number
+  /** Número de página (1-based) dentro del PDF de origen, si se genera bajo demanda. */
+  pdfPage?: number
 }
 
 export interface StoredChapter {
   id: string
   title: string
   pages: StoredPage[]
+  /** PDF de origen cuando las páginas se renderizan bajo demanda. */
+  pdfPath?: string
 }
 
 export interface StoredLastRead {

@@ -13,7 +13,7 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 - **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
 - **100 % local**: no hay cuentas, servidores ni conexión a internet. Los ajustes y el progreso se guardan en el equipo.
 
-Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Las páginas de los PDF se convierten a imágenes en la caché local al importarlos.
+Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Los PDF se importan al instante: sus páginas se convierten a imágenes en la caché local a medida que se van leyendo.
 
 ## Uso
 
@@ -54,7 +54,9 @@ La compilación no está firmada digitalmente, por lo que Windows puede mostrar 
 - Las **imágenes sueltas junto a capítulos** se agrupan en el capítulo «Sueltos».
 - Cada **archivo CBZ/ZIP o PDF** importado por separado se convierte en un manga con el capítulo «Capítulo 1».
 
-Al importar un CBZ/ZIP se extraen sus páginas; al importar un PDF se renderizan sus páginas como imágenes JPEG. Ambos procesos usan una caché local con nombres generados. Los archivos originales nunca se modifican. Al eliminar un manga solo se borra su copia en caché y su progreso.
+Al importar un CBZ/ZIP se extraen sus páginas. En un PDF solo se leen el número de páginas y sus dimensiones, y se genera la portada; el resto de páginas se renderizan como JPEG cuando el lector las pide. Ambos procesos usan una caché local con nombres generados. Los archivos originales nunca se modifican. Al eliminar un manga solo se borra su copia en caché y su progreso.
+
+> **Nota:** como las páginas de un PDF se generan bajo demanda, el PDF original debe permanecer en su ubicación. Si lo mueves o lo borras, vuelve a importarlo.
 
 Los datos se guardan en el directorio `userData` de Electron (normalmente `%APPDATA%\Manga Reader`):
 
@@ -62,7 +64,7 @@ Los datos se guardan en el directorio `userData` de Electron (normalmente `%APPD
 Manga Reader/
 └── library/
     ├── state.json   # biblioteca, progreso, colecciones y ajustes
-    └── cache/       # páginas extraídas de CBZ/ZIP o convertidas desde PDF
+    └── cache/       # páginas extraídas de CBZ/ZIP o generadas desde PDF
 ```
 
 Para usar otro directorio de datos (por ejemplo en pruebas), define `MANGA_READER_DATA_DIR` antes de iniciar la aplicación.
@@ -114,7 +116,7 @@ Decisiones principales:
 - **Aislamiento**: `contextIsolation`, `sandbox` y preload con una API mínima; no hay `nodeIntegration` en el renderer.
 - **Imágenes fuera del renderer**: un esquema privilegiado `mreader://` resuelve únicamente rutas registradas en la biblioteca, evitando exponer el sistema de archivos.
 - **Caché de archivos comprimidos** con nombres de página generados para evitar rutas maliciosas dentro de un ZIP.
-- **PDF convertidos en segundo plano**: `pdfjs-dist` renderiza cada página con `@napi-rs/canvas` durante la importación, de modo que el lector sigue usando imágenes y el mismo esquema seguro `mreader://`.
+- **PDF bajo demanda**: `pdfjs-dist` y `@napi-rs/canvas` renderizan cada página solo cuando se solicita, con un límite de trabajos simultáneos y una caché de documentos abiertos. El lector sigue usando imágenes y el mismo esquema seguro `mreader://`, y la importación de PDF grandes deja de bloquearse.
 - **Dependencias de ejecución acotadas**: `adm-zip`, `image-size`, `pdfjs-dist`, `@napi-rs/canvas`, `lucide-react`, React y ReactDOM.
 
 ## Pruebas

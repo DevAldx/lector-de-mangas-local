@@ -247,8 +247,25 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   await page.locator('.manga-card').filter({ hasText: 'PDF de prueba' }).click()
   await expect(page.locator('.reader')).toBeVisible()
   await expect(page.locator('.page-counter')).toHaveText('1 / 2')
+  await expect
+    .poll(() =>
+      page
+        .locator('.h-image')
+        .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+    )
+    .toBe(true)
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.page-counter')).toHaveText('2 / 2')
+  await expect
+    .poll(() =>
+      page
+        .locator('.h-image')
+        .evaluate(
+          (img: HTMLImageElement) =>
+            img.src.endsWith('/1') && img.complete && img.naturalWidth > 0
+        )
+    )
+    .toBe(true)
   await page.screenshot({ path: testInfo.outputPath('07-lector-pdf.png') })
   await page.keyboard.press('Escape')
   await expect(page.locator('.reader')).toHaveCount(0)

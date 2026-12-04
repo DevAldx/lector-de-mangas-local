@@ -1,13 +1,16 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { StoredPage } from './types'
 
 const TARGET_LONG_SIDE = 1800
-const MIN_SCALE = 1
+const MIN_SCALE = 0.2
 const MAX_SCALE = 4
 const JPEG_QUALITY = 90
+const MAX_OPEN_DOCUMENTS = 2
+const MAX_PARALLEL_RENDERS = 2
+const PAGE_INFO_PARALLELISM = 4
 
 interface PdfViewport {
   width: number
@@ -46,7 +49,23 @@ interface PdfRuntime {
   canvas: CanvasModule
 }
 
+interface OpenPdf {
+  loadingTask: PdfLoadingTask
+  document: PdfDocument
+  active: number
+  lastUsed: number
+}
+
 let pdfjsDirectory: string | null = null
+let runtimePromise: Promise<PdfRuntime> | null = null
+let runtimeDirectory: string | null = null
+
+const openDocuments = new Map<string, OpenPdf>()
+const pendingDocuments = new Map<string, Promise<OpenPdf>>()
+const pendingPages = new Map<string, Promise<void>>()
+
+let activeRenders = 0
+const renderWaiters: Array<() => void> = []
 
 export function setPdfjsDirectory(directory: string): void {
   pdfjsDirectory = directory
@@ -91,12 +110,19 @@ function pdfjsOptions(directory: string): Record<string, unknown> {
   }
 }
 
-async function loadPdfRuntime(directory: string): Promise<PdfRuntime> {
-  const canvas = loadCanvasModule(directory)
-  installCanvasGlobals(canvas)
-  const modulePath = join(directory, 'legacy', 'build', 'pdf.mjs')
-  const pdfjs = (await import(/* @vite-ignore */ pathToFileURL(modulePath).href)) as PdfJsModule
-  return { pdfjs, canvas }
+async function getRuntime(): Promise<PdfRuntime> {
+  const directory = resolvePdfjsDirectory()
+  if (!runtimePromise || runtimeDirectory !== directory) {
+    runtimeDirectory = directory
+    runtimePromise = (async () => {
+      const canvas = loadCanvasModule(directory)
+      installCanvasGlobals(canvas)
+      const modulePath = join(directory, 'legacy', 'build', 'pdf.mjs')
+      const pdfjs = (await import(/* @vite-ignore */ pathToFileURL(modulePath).href)) as PdfJsModule
+      return { pdfjs, canvas }
+    })()
+  }
+  return runtimePromise
 }
 
 function friendlyPdfError(error: unknown): Error {
@@ -118,55 +144,197 @@ function friendlyPdfError(error: unknown): Error {
 
 function renderScale(width: number, height: number): number {
   const longSide = Math.max(width, height)
-  if (!Number.isFinite(longSide) || longSide <= 0) return MIN_SCALE
+  if (!Number.isFinite(longSide) || longSide <= 0) return 1
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, TARGET_LONG_SIDE / longSide))
 }
 
-export async function renderPdfPages(
+async function isUsableFile(file: string): Promise<boolean> {
+  const info = await stat(file).catch(() => null)
+  return Boolean(info && info.isFile() && info.size > 0)
+}
+
+function evictDocuments(keepKey: string): void {
+  if (openDocuments.size <= MAX_OPEN_DOCUMENTS) return
+  const candidates = [...openDocuments.entries()]
+    .filter(([key, entry]) => key !== keepKey && entry.active === 0)
+    .sort((a, b) => a[1].lastUsed - b[1].lastUsed)
+
+  for (const [key, entry] of candidates) {
+    if (openDocuments.size <= MAX_OPEN_DOCUMENTS) break
+    openDocuments.delete(key)
+    void entry.loadingTask.destroy().catch(() => undefined)
+  }
+}
+
+async function openDocument(pdfPath: string): Promise<OpenPdf> {
+  const key = resolve(pdfPath)
+  const cached = openDocuments.get(key)
+  if (cached) {
+    cached.lastUsed = Date.now()
+    return cached
+  }
+
+  const pending = pendingDocuments.get(key)
+  if (pending) return pending
+
+  const task = (async () => {
+    const directory = resolvePdfjsDirectory()
+    const runtime = await getRuntime()
+    const loadingTask = runtime.pdfjs.getDocument({
+      ...pdfjsOptions(directory),
+      // pdfjs-dist rechaza explícitamente los Buffer de Node.
+      data: new Uint8Array(await readFile(key))
+    })
+    try {
+      const document = await loadingTask.promise
+      if (document.numPages <= 0) throw new Error('El PDF no contiene páginas.')
+      const entry: OpenPdf = { loadingTask, document, active: 0, lastUsed: Date.now() }
+      openDocuments.set(key, entry)
+      evictDocuments(key)
+      return entry
+    } catch (error) {
+      await loadingTask.destroy().catch(() => undefined)
+      throw friendlyPdfError(error)
+    }
+  })()
+
+  pendingDocuments.set(key, task)
+  try {
+    return await task
+  } finally {
+    pendingDocuments.delete(key)
+  }
+}
+
+async function withRenderSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (activeRenders >= MAX_PARALLEL_RENDERS) {
+    await new Promise<void>((resolveSlot) => renderWaiters.push(resolveSlot))
+  }
+  activeRenders += 1
+  try {
+    return await run()
+  } finally {
+    activeRenders -= 1
+    renderWaiters.shift()?.()
+  }
+}
+
+async function renderPage(entry: OpenPdf, pageNumber: number, file: string): Promise<void> {
+  const runtime = await getRuntime()
+  const page = await entry.document.getPage(pageNumber)
+  try {
+    const baseViewport = page.getViewport({ scale: 1 })
+    const scale = renderScale(baseViewport.width, baseViewport.height)
+    const viewport = page.getViewport({ scale })
+    const width = Math.max(1, Math.ceil(viewport.width))
+    const height = Math.max(1, Math.ceil(viewport.height))
+    const canvas = runtime.canvas.createCanvas(width, height)
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, width, height)
+    await page.render({ canvasContext: context, viewport, canvas }).promise
+
+    await mkdir(dirname(file), { recursive: true })
+    const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
+    await writeFile(temporary, canvas.toBuffer('image/jpeg', JPEG_QUALITY))
+    try {
+      await rename(temporary, file)
+    } catch {
+      await rm(file, { force: true })
+      await rename(temporary, file)
+    }
+  } finally {
+    page.cleanup()
+  }
+}
+
+/**
+ * Lee la estructura del PDF (número de páginas y tamaño) sin renderizarlas.
+ * Las páginas se generan después, solo cuando el lector las pide.
+ */
+export async function describePdfPages(
   pdfPath: string,
-  destination: string,
-  firstPageFile: (index: number) => string
+  pageFile: (index: number) => string
 ): Promise<StoredPage[]> {
-  const directory = resolvePdfjsDirectory()
-  const runtime = await loadPdfRuntime(directory)
-  const { pdfjs } = runtime
-  await mkdir(destination, { recursive: true })
-  const loadingTask = pdfjs.getDocument({
-    ...pdfjsOptions(directory),
-    data: new Uint8Array(await readFile(pdfPath))
-  })
+  const entry = await openDocument(pdfPath)
+  entry.active += 1
+  entry.lastUsed = Date.now()
 
   try {
-    const document = await loadingTask.promise
-    if (document.numPages <= 0) throw new Error('El PDF no contiene páginas.')
+    const total = entry.document.numPages
+    if (total <= 0) throw new Error('El PDF no contiene páginas.')
+    const pages = new Array<StoredPage>(total)
+    let cursor = 1
 
-    const pages: StoredPage[] = []
-    for (let index = 1; index <= document.numPages; index += 1) {
-      const page = await document.getPage(index)
-      try {
-        const baseViewport = page.getViewport({ scale: 1 })
-        const scale = renderScale(baseViewport.width, baseViewport.height)
-        const viewport = page.getViewport({ scale })
-        const width = Math.max(1, Math.ceil(viewport.width))
-        const height = Math.max(1, Math.ceil(viewport.height))
-        const canvas = runtime.canvas.createCanvas(width, height)
-        const context = canvas.getContext('2d')
-        context.fillStyle = '#ffffff'
-        context.fillRect(0, 0, width, height)
-        await page.render({ canvasContext: context, viewport, canvas }).promise
-        const file = firstPageFile(index - 1)
-        await writeFile(file, canvas.toBuffer('image/jpeg', JPEG_QUALITY))
-        pages.push({ file, width, height })
-      } finally {
-        page.cleanup()
+    const workers = Array.from({ length: Math.min(PAGE_INFO_PARALLELISM, total) }, async () => {
+      while (cursor <= total) {
+        const index = cursor
+        cursor += 1
+        const page = await entry.document.getPage(index)
+        try {
+          const viewport = page.getViewport({ scale: 1 })
+          pages[index - 1] = {
+            file: pageFile(index - 1),
+            width: Math.max(1, Math.ceil(viewport.width)),
+            height: Math.max(1, Math.ceil(viewport.height)),
+            pdfPage: index
+          }
+        } finally {
+          page.cleanup()
+        }
       }
-    }
+    })
 
-    if (pages.length === 0) throw new Error('El PDF no contiene páginas.')
+    await Promise.all(workers)
     return pages
   } catch (error) {
     throw friendlyPdfError(error)
   } finally {
-    await loadingTask.destroy().catch(() => undefined)
+    entry.active -= 1
+    entry.lastUsed = Date.now()
+    evictDocuments(resolve(pdfPath))
   }
+}
+
+/**
+ * Renderiza una página concreta a JPEG si todavía no existe en la caché.
+ * Varias peticiones para el mismo archivo comparten el mismo trabajo.
+ */
+export async function ensurePdfPage(
+  pdfPath: string,
+  pageNumber: number,
+  file: string
+): Promise<void> {
+  if (await isUsableFile(file)) return
+
+  const key = resolve(file)
+  const existing = pendingPages.get(key)
+  if (existing) return existing
+
+  const task = (async () => {
+    const entry = await openDocument(pdfPath)
+    entry.active += 1
+    entry.lastUsed = Date.now()
+    try {
+      await withRenderSlot(() => renderPage(entry, pageNumber, file))
+    } finally {
+      entry.active -= 1
+      entry.lastUsed = Date.now()
+      evictDocuments(resolve(pdfPath))
+    }
+  })()
+
+  pendingPages.set(key, task)
+  try {
+    await task
+  } finally {
+    pendingPages.delete(key)
+  }
+}
+
+/** Libera los documentos PDF abiertos (usado al cerrar la app y en las pruebas). */
+export async function closePdfDocuments(): Promise<void> {
+  const entries = [...openDocuments.values()]
+  openDocuments.clear()
+  await Promise.all(entries.map((entry) => entry.loadingTask.destroy().catch(() => undefined)))
 }

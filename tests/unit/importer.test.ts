@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { importPaths } from '../../src/main/library/importer'
+import { closePdfDocuments, ensurePdfPage } from '../../src/main/library/pdf'
 import { LibraryStore } from '../../src/main/library/store'
 import { createFixtures, type Fixtures } from '../helpers/fixtures'
 
@@ -23,6 +24,7 @@ async function createWorkspace(): Promise<Workspace> {
 }
 
 afterEach(async () => {
+  await closePdfDocuments()
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
@@ -66,7 +68,7 @@ describe('importPaths', () => {
     await expect(access(join(store.cacheDir, imported.id, imported.chapters[0].id, '0001.png'))).resolves.toBeUndefined()
   })
 
-  it('importa un PDF y convierte sus páginas en imágenes', async () => {
+  it('importa un PDF sin renderizar todas sus páginas y las genera al pedirlas', async () => {
     const { store, fixtures } = await createWorkspace()
     const result = await importPaths({ store, cacheDir: store.cacheDir }, [fixtures.pdfPath])
 
@@ -81,11 +83,19 @@ describe('importPaths', () => {
     expect(imported.chapters[0].pageCount).toBe(2)
     expect(imported.coverUrl).not.toBeNull()
 
-    const extracted = await readdir(join(store.cacheDir, imported.id, imported.chapters[0].id))
-    expect(extracted).toEqual(['0001.jpg', '0002.jpg'])
-    await expect(
-      access(join(store.cacheDir, imported.id, imported.chapters[0].id, '0001.jpg'))
-    ).resolves.toBeUndefined()
+    const chapterDir = join(store.cacheDir, imported.id, imported.chapters[0].id)
+    const cachedAfterImport = await readdir(chapterDir)
+    expect(cachedAfterImport).toEqual(['0001.jpg'])
+
+    const secondPage = join(chapterDir, '0002.jpg')
+    await expect(access(secondPage)).rejects.toThrow()
+    await ensurePdfPage(fixtures.pdfPath, 2, secondPage)
+    await expect(access(secondPage)).resolves.toBeUndefined()
+    expect((await readdir(chapterDir)).sort()).toEqual(['0001.jpg', '0002.jpg'])
+
+    const stored = store.getState().mangas[0]
+    expect(stored.chapters[0].pdfPath).toBe(fixtures.pdfPath)
+    expect(stored.chapters[0].pages[1].pdfPage).toBe(2)
   })
 
   it('importa varios PDF de una carpeta como capítulos', async () => {

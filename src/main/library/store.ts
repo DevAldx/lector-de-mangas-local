@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { join, resolve } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 import {
   DEFAULT_SETTINGS,
   isReadingMode,
@@ -27,6 +27,12 @@ import type {
 
 const HISTORY_LIMIT = 250
 const SAVE_DEBOUNCE_MS = 300
+
+export interface PageSource {
+  file: string
+  pdfPath: string | null
+  pdfPage: number | null
+}
 
 function createDefaultState(): StoredState {
   return {
@@ -66,10 +72,15 @@ function sanitizeSettings(value: unknown): Settings {
 
 function sanitizePage(value: unknown): StoredPage | null {
   if (!isRecord(value) || typeof value.file !== 'string' || !value.file) return null
+  const pdfPage =
+    typeof value.pdfPage === 'number' && Number.isInteger(value.pdfPage) && value.pdfPage > 0
+      ? value.pdfPage
+      : undefined
   return {
     file: value.file,
     width: Math.max(1, Math.round(asNumber(value.width, 800))),
-    height: Math.max(1, Math.round(asNumber(value.height, 1200)))
+    height: Math.max(1, Math.round(asNumber(value.height, 1200))),
+    ...(pdfPage ? { pdfPage } : {})
   }
 }
 
@@ -79,10 +90,15 @@ function sanitizeChapter(value: unknown): StoredChapter | null {
     ? value.pages.map(sanitizePage).filter((page): page is StoredPage => page !== null)
     : []
   if (pages.length === 0) return null
+  const pdfPath =
+    typeof value.pdfPath === 'string' && extname(value.pdfPath).toLowerCase() === '.pdf'
+      ? value.pdfPath
+      : undefined
   return {
     id: value.id,
     title: prettyName(asString(value.title, 'Capítulo')) || 'Capítulo',
-    pages
+    pages,
+    ...(pdfPath ? { pdfPath } : {})
   }
 }
 
@@ -314,15 +330,41 @@ export class LibraryStore {
     }
   }
 
-  getPageFile(mangaId: string, chapterId: string, index: number): string | null {
+  getPageSource(mangaId: string, chapterId: string, index: number): PageSource | null {
     const manga = this.state.mangas.find((item) => item.id === mangaId)
     const chapter = manga?.chapters.find((item) => item.id === chapterId)
     if (!chapter || !Number.isInteger(index)) return null
-    return chapter.pages[index]?.file ?? null
+    const page = chapter.pages[index]
+    if (!page) return null
+    return {
+      file: page.file,
+      pdfPath: chapter.pdfPath ?? null,
+      pdfPage: page.pdfPage ?? null
+    }
+  }
+
+  getCoverSource(mangaId: string): PageSource | null {
+    const manga = this.state.mangas.find((item) => item.id === mangaId)
+    if (!manga?.coverPage) return null
+    for (const chapter of manga.chapters) {
+      const page = chapter.pages.find((item) => item.file === manga.coverPage)
+      if (page) {
+        return {
+          file: page.file,
+          pdfPath: chapter.pdfPath ?? null,
+          pdfPage: page.pdfPage ?? null
+        }
+      }
+    }
+    return { file: manga.coverPage, pdfPath: null, pdfPage: null }
+  }
+
+  getPageFile(mangaId: string, chapterId: string, index: number): string | null {
+    return this.getPageSource(mangaId, chapterId, index)?.file ?? null
   }
 
   getCoverFile(mangaId: string): string | null {
-    return this.state.mangas.find((item) => item.id === mangaId)?.coverPage ?? null
+    return this.getCoverSource(mangaId)?.file ?? null
   }
 
   async flush(): Promise<void> {

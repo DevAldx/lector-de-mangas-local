@@ -5,7 +5,7 @@ import AdmZip from 'adm-zip'
 import { imageSize } from 'image-size'
 import { naturalCompare, prettyName } from '../../shared/text'
 import type { StoredChapter, StoredManga, StoredPage } from './types'
-import { renderPdfPages } from './pdf'
+import { describePdfPages, ensurePdfPage } from './pdf'
 import { LibraryStore, normalizeSourcePath } from './store'
 
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp'])
@@ -273,12 +273,37 @@ async function buildPagesFromFiles(files: string[]): Promise<StoredPage[]> {
   })
 }
 
-async function buildChapterPages(source: ChapterSource, destination: string): Promise<StoredPage[]> {
-  if (source.kind === 'images') return buildPagesFromFiles(source.images)
-  if (source.kind === 'archive') return extractArchive(source.archivePath, destination)
-  return renderPdfPages(source.pdfPath, destination, (index) =>
+interface BuiltChapter {
+  pages: StoredPage[]
+  pdfPath?: string
+}
+
+async function buildChapterPages(source: ChapterSource, destination: string): Promise<BuiltChapter> {
+  if (source.kind === 'images') {
+    return { pages: await buildPagesFromFiles(source.images) }
+  }
+  if (source.kind === 'archive') {
+    return { pages: await extractArchive(source.archivePath, destination) }
+  }
+
+  const pages = await describePdfPages(source.pdfPath, (index) =>
     join(destination, `${String(index + 1).padStart(4, '0')}.jpg`)
   )
+  if (pages.length === 0) throw new Error('El PDF no contiene páginas.')
+  return { pages, pdfPath: resolve(source.pdfPath) }
+}
+
+// La portada se genera al importar para que la biblioteca muestre algo de inmediato.
+// El resto de páginas del PDF se renderizan cuando el lector las solicita.
+async function prepareCover(chapters: StoredChapter[]): Promise<void> {
+  const chapter = chapters[0]
+  const page = chapter?.pages[0]
+  if (!chapter?.pdfPath || !page?.pdfPage) return
+  try {
+    await ensurePdfPage(chapter.pdfPath, page.pdfPage, page.file)
+  } catch (error) {
+    console.error('No se pudo generar la portada del PDF:', error)
+  }
 }
 
 async function buildFolderManga(directory: string, cacheDir: string, store: LibraryStore): Promise<StoredManga> {
@@ -293,14 +318,20 @@ async function buildFolderManga(directory: string, cacheDir: string, store: Libr
     const chapters: StoredChapter[] = []
     for (const source of chapterSources) {
       const chapterId = randomUUID()
-      const pages = await buildChapterPages(source, join(mangaCache, chapterId))
-      if (pages.length === 0) continue
-      chapters.push({ id: chapterId, title: source.title, pages })
+      const built = await buildChapterPages(source, join(mangaCache, chapterId))
+      if (built.pages.length === 0) continue
+      chapters.push({
+        id: chapterId,
+        title: source.title,
+        pages: built.pages,
+        ...(built.pdfPath ? { pdfPath: built.pdfPath } : {})
+      })
     }
 
     if (chapters.length === 0) throw new Error('No se encontraron páginas legibles.')
 
     chapters.sort((a, b) => naturalCompare(a.title, b.title))
+    await prepareCover(chapters)
     return {
       id: mangaId,
       title: prettyName(basename(directory)) || 'Manga sin título',
@@ -348,17 +379,21 @@ async function buildPdfManga(pdfPath: string, cacheDir: string): Promise<StoredM
   const mangaCache = join(cacheDir, mangaId)
   const chapterDir = join(mangaCache, chapterId)
   try {
-    const pages = await renderPdfPages(pdfPath, chapterDir, (index) =>
+    const pages = await describePdfPages(pdfPath, (index) =>
       join(chapterDir, `${String(index + 1).padStart(4, '0')}.jpg`)
     )
     if (pages.length === 0) throw new Error('El PDF no contiene páginas.')
+    const chapters: StoredChapter[] = [
+      { id: chapterId, title: 'Capítulo 1', pages, pdfPath: resolve(pdfPath) }
+    ]
+    await prepareCover(chapters)
     return {
       id: mangaId,
       title: prettyName(basename(pdfPath, extname(pdfPath))) || 'Manga sin título',
       addedAt: Date.now(),
       favorite: false,
       coverPage: pages[0].file,
-      chapters: [{ id: chapterId, title: 'Capítulo 1', pages }],
+      chapters,
       lastRead: null,
       sourceType: 'pdf',
       sourcePath: resolve(pdfPath)
