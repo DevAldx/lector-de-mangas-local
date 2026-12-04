@@ -8,7 +8,7 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 - **Importación** de carpetas con imágenes o capítulos, y de archivos CBZ/ZIP o PDF.
 - **Lector** vertical o manga (doble página de derecha a izquierda, con giro 3D), zoom, pantalla completa, navegación por teclado y ratón.
 - **Memoria de lectura**: al abrir un manga continúa en la última página leída.
-- **Favoritos, colecciones e historial** de lecturas recientes.
+- **Favoritos, colecciones e historial** de lecturas recientes. Las colecciones se llenan desde la propia colección con el botón «Añadir mangas» (con buscador y selección múltiple) o desde el menú de opciones de cada manga.
 - **Búsqueda y orden** por nombre o última lectura.
 - **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
 - **Actualizaciones desde GitHub** con aviso de versión nueva, descarga e instalación desde la propia app.

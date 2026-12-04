@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
-import { BookOpen, ChevronDown, Folder, Heart, Search, SearchX, X } from 'lucide-react'
+import { BookOpen, ChevronDown, Folder, FolderPlus, Heart, Search, SearchX, X } from 'lucide-react'
 import { naturalCompare, normalizeForSearch } from '../../../shared/text'
 import type { Collection, Manga } from '../../../shared/types'
 import { useLibrary } from '../state/LibraryProvider'
 import { useToast } from '../state/ToastProvider'
 import type { LibrarySelection } from '../types'
+import { CollectionPickerModal } from '../components/CollectionPickerModal'
 import { EmptyState } from '../components/EmptyState'
 import { ImportMenu, type ImportKind } from '../components/ImportMenu'
 import { MangaCard } from '../components/MangaCard'
@@ -26,11 +27,13 @@ export function LibraryView({
   const { showToast } = useToast()
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<ImportKind | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   const selectionKey = selection.kind === 'collection' ? `collection:${selection.id}` : selection.kind
 
   useEffect(() => {
     setSearch('')
+    setPickerOpen(false)
   }, [selectionKey])
 
   const collection = selection.kind === 'collection'
@@ -135,7 +138,13 @@ export function LibraryView({
         <EmptyState
           icon={<Folder size={26} strokeWidth={1.5} />}
           title="Esta colección está vacía"
-          description="Añade mangas desde el menú de opciones (⋯) de cada portada de tu biblioteca."
+          description="Añade mangas de tu biblioteca para agruparlos en esta colección."
+          action={
+            <button className="button button-secondary" onClick={() => setPickerOpen(true)}>
+              <FolderPlus size={15} />
+              Añadir mangas
+            </button>
+          }
         />
       )
     }
@@ -189,6 +198,13 @@ export function LibraryView({
             <ChevronDown size={14} />
           </div>
 
+          {selection.kind === 'collection' ? (
+            <button className="button button-secondary" onClick={() => setPickerOpen(true)}>
+              <FolderPlus size={15} />
+              Añadir mangas
+            </button>
+          ) : null}
+
           <ImportMenu busy={busy !== null} onImport={(kind) => void handleImport(kind)} />
         </div>
       </header>
@@ -202,6 +218,14 @@ export function LibraryView({
       ) : (
         emptyState
       )}
+
+      {pickerOpen && collection ? (
+        <CollectionPickerModal
+          collection={collection}
+          mangas={state?.mangas ?? []}
+          onClose={() => setPickerOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }

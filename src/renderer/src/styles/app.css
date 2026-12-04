@@ -1375,6 +1375,129 @@
   line-height: 1.5;
 }
 
+/* ---------- Selector de mangas para una colección ---------- */
+
+.picker-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.picker-toolbar .search-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-bulk {
+  display: flex;
+  gap: 14px;
+  margin: -3px 0 9px;
+}
+
+.picker-bulk-button {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 550;
+  transition: color 120ms;
+}
+
+.picker-bulk-button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.picker-bulk-button:disabled {
+  opacity: 0.45;
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 330px;
+  margin: 0 -6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+.picker-row:hover {
+  background: var(--surface-hover);
+}
+
+.picker-row input {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.picker-cover {
+  width: 34px;
+  height: 48px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--surface-active);
+}
+
+.picker-cover img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.picker-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.picker-title {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color 120ms;
+}
+
+.picker-row:hover .picker-title {
+  color: var(--text);
+}
+
+.picker-meta {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picker-row,
+  .picker-title {
+    transition: none;
+  }
+}
+
 /* ---------- Toasts ---------- */
 
 .toast-host {

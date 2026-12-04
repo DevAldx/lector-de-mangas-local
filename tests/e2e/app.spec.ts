@@ -200,15 +200,28 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.collection-row')).toContainText('Shōnen')
 
-  await page.getByRole('button', { name: /Biblioteca/ }).click()
-  await openMangaOptions('Manga de prueba')
-  await page.locator('.check-row').first().click()
-  await expect(page.locator('.check-row input').first()).toBeChecked()
-  await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
   await page.locator('.collection-row').filter({ hasText: 'Shōnen' }).locator('.collection-select').click()
   await expect(page.getByRole('heading', { name: 'Shōnen' })).toBeVisible()
+  await expect(page.getByText('Esta colección está vacía')).toBeVisible()
+  await page.locator('.empty-actions').getByRole('button', { name: 'Añadir mangas' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.locator('.picker-count')).toHaveText('0 seleccionados')
+  await page.getByRole('button', { name: 'Seleccionar todos', exact: true }).click()
+  await expect(page.locator('.picker-count')).toHaveText('3 seleccionados')
+  await page.getByRole('button', { name: 'Deseleccionar todos', exact: true }).click()
+  await expect(page.locator('.picker-count')).toHaveText('0 seleccionados')
+  await page.locator('.picker-row').filter({ hasText: 'Manga de prueba' }).locator('input').check()
+  await expect(page.locator('.picker-count')).toHaveText('1 seleccionado')
+  await page.getByRole('dialog').getByRole('button', { name: 'Guardar cambios' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.manga-card')).toHaveCount(1)
   await page.screenshot({ path: testInfo.outputPath('04-coleccion.png') })
+
+  // El manga añadido desde la colección aparece marcado también en sus opciones.
+  await page.getByRole('button', { name: /Biblioteca/ }).click()
+  await openMangaOptions('Manga de prueba')
+  await expect(page.locator('.check-row input').first()).toBeChecked()
+  await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
 
   // --- Ajustes y acento ---
   await page.getByRole('button', { name: 'Ajustes' }).click()
