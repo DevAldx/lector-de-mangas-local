@@ -1,0 +1,498 @@
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import {
+  DEFAULT_SETTINGS,
+  isReadingMode,
+  isSortBy,
+  normalizeAccent
+} from '../../shared/api'
+import { normalizeForSearch, prettyName } from '../../shared/text'
+import type {
+  ChapterContent,
+  Collection,
+  HistoryEntry,
+  LibraryState,
+  Manga,
+  ProgressUpdate,
+  Settings
+} from '../../shared/types'
+import type {
+  StoredChapter,
+  StoredManga,
+  StoredPage,
+  StoredState
+} from './types'
+
+const HISTORY_LIMIT = 250
+const SAVE_DEBOUNCE_MS = 300
+
+function createDefaultState(): StoredState {
+  return {
+    version: 1,
+    mangas: [],
+    collections: [],
+    history: [],
+    settings: { ...DEFAULT_SETTINGS }
+  }
+}
+
+export function normalizeSourcePath(value: string): string {
+  return resolve(value).replace(/[\\/]+$/, '').toLowerCase()
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function sanitizeSettings(value: unknown): Settings {
+  const raw = isRecord(value) ? value : {}
+  const accent = normalizeAccent(raw.accent) ?? DEFAULT_SETTINGS.accent
+  return {
+    accent,
+    readingMode: isReadingMode(raw.readingMode) ? raw.readingMode : DEFAULT_SETTINGS.readingMode,
+    sortBy: isSortBy(raw.sortBy) ? raw.sortBy : DEFAULT_SETTINGS.sortBy
+  }
+}
+
+function sanitizePage(value: unknown): StoredPage | null {
+  if (!isRecord(value) || typeof value.file !== 'string' || !value.file) return null
+  return {
+    file: value.file,
+    width: Math.max(1, Math.round(asNumber(value.width, 800))),
+    height: Math.max(1, Math.round(asNumber(value.height, 1200)))
+  }
+}
+
+function sanitizeChapter(value: unknown): StoredChapter | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id) return null
+  const pages = Array.isArray(value.pages)
+    ? value.pages.map(sanitizePage).filter((page): page is StoredPage => page !== null)
+    : []
+  if (pages.length === 0) return null
+  return {
+    id: value.id,
+    title: prettyName(asString(value.title, 'Capítulo')) || 'Capítulo',
+    pages
+  }
+}
+
+function sanitizeManga(value: unknown): StoredManga | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id) return null
+  const chapters = Array.isArray(value.chapters)
+    ? value.chapters.map(sanitizeChapter).filter((chapter): chapter is StoredChapter => chapter !== null)
+    : []
+  if (chapters.length === 0) return null
+
+  const chapterIds = new Set(chapters.map((chapter) => chapter.id))
+  let lastRead: StoredManga['lastRead'] = null
+  const storedLastRead = value.lastRead
+  if (isRecord(storedLastRead) && typeof storedLastRead.chapterId === 'string') {
+    const chapter = chapters.find((item) => item.id === storedLastRead.chapterId)
+    if (chapter) {
+      lastRead = {
+        chapterId: chapter.id,
+        page: Math.max(0, Math.min(chapter.pages.length - 1, Math.round(asNumber(storedLastRead.page, 0)))),
+        updatedAt: asNumber(storedLastRead.updatedAt, Date.now())
+      }
+    }
+  }
+
+  const sourceType =
+    value.sourceType === 'archive' ? 'archive' : value.sourceType === 'pdf' ? 'pdf' : 'folder'
+  const coverPage =
+    typeof value.coverPage === 'string' && value.coverPage
+      ? value.coverPage
+      : (chapters[0]?.pages[0]?.file ?? null)
+
+  return {
+    id: value.id,
+    title: prettyName(asString(value.title, 'Manga sin título')) || 'Manga sin título',
+    addedAt: asNumber(value.addedAt, Date.now()),
+    favorite: value.favorite === true,
+    coverPage,
+    chapters,
+    lastRead: lastRead && chapterIds.has(lastRead.chapterId) ? lastRead : null,
+    sourceType,
+    sourcePath: asString(value.sourcePath, '')
+  }
+}
+
+export class LibraryStore {
+  readonly dataDir: string
+  readonly cacheDir: string
+  private readonly stateFile: string
+  private state: StoredState = createDefaultState()
+  private saveTimer: NodeJS.Timeout | null = null
+  private writeChain: Promise<void> = Promise.resolve()
+
+  constructor(dataDir: string) {
+    this.dataDir = resolve(dataDir)
+    this.cacheDir = join(this.dataDir, 'cache')
+    this.stateFile = join(this.dataDir, 'state.json')
+  }
+
+  async load(): Promise<void> {
+    await mkdir(this.dataDir, { recursive: true })
+    try {
+      const raw = await readFile(this.stateFile, 'utf8')
+      this.state = this.sanitize(JSON.parse(raw))
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT') {
+        const backup = `${this.stateFile}.corrupt-${Date.now()}`
+        await rename(this.stateFile, backup).catch(() => undefined)
+        console.error('No se pudo leer state.json, se creó una copia de seguridad:', error)
+      }
+      this.state = createDefaultState()
+    }
+  }
+
+  getState(): StoredState {
+    return this.state
+  }
+
+  getPublicState(): LibraryState {
+    return {
+      mangas: this.state.mangas.map((manga) => this.toPublicManga(manga)),
+      collections: this.state.collections.map((collection) => ({
+        ...collection,
+        mangaIds: [...collection.mangaIds]
+      })),
+      history: this.state.history.map((entry) => ({ ...entry })),
+      settings: { ...this.state.settings }
+    }
+  }
+
+  getPublicManga(id: string): Manga {
+    return this.toPublicManga(this.requireManga(id))
+  }
+
+  getStoredManga(id: string): StoredManga | undefined {
+    return this.state.mangas.find((manga) => manga.id === id)
+  }
+
+  hasSourcePath(sourcePath: string): boolean {
+    const normalized = normalizeSourcePath(sourcePath)
+    return this.state.mangas.some((manga) => normalizeSourcePath(manga.sourcePath) === normalized)
+  }
+
+  async addMangas(mangas: StoredManga[]): Promise<void> {
+    if (mangas.length === 0) return
+    this.state.mangas.push(...mangas)
+    await this.persist()
+  }
+
+  async removeManga(id: string): Promise<StoredManga | null> {
+    const manga = this.state.mangas.find((item) => item.id === id) ?? null
+    if (!manga) return null
+    this.state.mangas = this.state.mangas.filter((item) => item.id !== id)
+    this.state.collections = this.state.collections.map((collection) => ({
+      ...collection,
+      mangaIds: collection.mangaIds.filter((mangaId) => mangaId !== id)
+    }))
+    this.state.history = this.state.history.filter((entry) => entry.mangaId !== id)
+    await this.persist()
+    return manga
+  }
+
+  async toggleFavorite(id: string): Promise<Manga> {
+    const manga = this.requireManga(id)
+    manga.favorite = !manga.favorite
+    await this.persist()
+    return this.toPublicManga(manga)
+  }
+
+  async createCollection(name: string): Promise<Collection> {
+    const cleanName = prettyName(name)
+    if (!cleanName) throw new Error('El nombre de la colección no puede estar vacío.')
+    if (cleanName.length > 60) throw new Error('El nombre es demasiado largo (máximo 60 caracteres).')
+    const normalized = normalizeForSearch(cleanName)
+    if (this.state.collections.some((collection) => normalizeForSearch(collection.name) === normalized)) {
+      throw new Error('Ya existe una colección con ese nombre.')
+    }
+    const collection: Collection = {
+      id: randomUUID(),
+      name: cleanName,
+      createdAt: Date.now(),
+      mangaIds: []
+    }
+    this.state.collections.push(collection)
+    await this.persist()
+    return collection
+  }
+
+  async deleteCollection(id: string): Promise<void> {
+    this.state.collections = this.state.collections.filter((collection) => collection.id !== id)
+    await this.persist()
+  }
+
+  async setMangaCollections(mangaId: string, collectionIds: string[]): Promise<void> {
+    this.requireManga(mangaId)
+    const selected = new Set(collectionIds)
+    this.state.collections = this.state.collections.map((collection) => {
+      const shouldContain = selected.has(collection.id)
+      const contains = collection.mangaIds.includes(mangaId)
+      if (shouldContain === contains) return collection
+      return {
+        ...collection,
+        mangaIds: shouldContain
+          ? [...collection.mangaIds, mangaId]
+          : collection.mangaIds.filter((id) => id !== mangaId)
+      }
+    })
+    await this.persist()
+  }
+
+  saveProgress(mangaId: string, chapterId: string, page: number): ProgressUpdate {
+    const manga = this.requireManga(mangaId)
+    const chapter = manga.chapters.find((item) => item.id === chapterId)
+    if (!chapter) throw new Error('El capítulo ya no existe.')
+
+    const safePage = Math.max(0, Math.min(chapter.pages.length - 1, Math.round(page)))
+    const at = Date.now()
+    manga.lastRead = { chapterId, page: safePage, updatedAt: at }
+
+    const history: HistoryEntry = {
+      id: `${mangaId}:${chapterId}`,
+      mangaId,
+      chapterId,
+      page: safePage,
+      total: chapter.pages.length,
+      at
+    }
+    this.state.history = [
+      history,
+      ...this.state.history.filter((entry) => entry.id !== history.id)
+    ].slice(0, HISTORY_LIMIT)
+
+    this.scheduleSave()
+    return { manga: this.toPublicManga(manga), history }
+  }
+
+  async updateSettings(patch: Partial<Settings>): Promise<Settings> {
+    const next: Settings = { ...this.state.settings }
+    if (patch.accent !== undefined) {
+      const accent = normalizeAccent(patch.accent)
+      if (!accent) throw new Error('Color de acento no válido.')
+      next.accent = accent
+    }
+    if (patch.readingMode !== undefined) {
+      if (!isReadingMode(patch.readingMode)) throw new Error('Modo de lectura no válido.')
+      next.readingMode = patch.readingMode
+    }
+    if (patch.sortBy !== undefined) {
+      if (!isSortBy(patch.sortBy)) throw new Error('Orden no válido.')
+      next.sortBy = patch.sortBy
+    }
+    this.state.settings = next
+    await this.persist()
+    return { ...next }
+  }
+
+  getChapterContent(mangaId: string, chapterId: string): ChapterContent {
+    const manga = this.requireManga(mangaId)
+    const index = manga.chapters.findIndex((chapter) => chapter.id === chapterId)
+    if (index < 0) throw new Error('El capítulo ya no existe.')
+    const chapter = manga.chapters[index]
+    return {
+      mangaId,
+      chapterId,
+      title: chapter.title,
+      chapterIndex: index,
+      chapterCount: manga.chapters.length,
+      pages: chapter.pages.map((page) => ({ width: page.width, height: page.height }))
+    }
+  }
+
+  getPageFile(mangaId: string, chapterId: string, index: number): string | null {
+    const manga = this.state.mangas.find((item) => item.id === mangaId)
+    const chapter = manga?.chapters.find((item) => item.id === chapterId)
+    if (!chapter || !Number.isInteger(index)) return null
+    return chapter.pages[index]?.file ?? null
+  }
+
+  getCoverFile(mangaId: string): string | null {
+    return this.state.mangas.find((item) => item.id === mangaId)?.coverPage ?? null
+  }
+
+  async flush(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    await this.enqueuePersist()
+  }
+
+  flushSync(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    try {
+      mkdirSync(this.dataDir, { recursive: true })
+      const tmp = `${this.stateFile}.tmp`
+      writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8')
+      try {
+        renameSync(tmp, this.stateFile)
+      } catch {
+        rmSync(this.stateFile, { force: true })
+        renameSync(tmp, this.stateFile)
+      }
+    } catch (error) {
+      console.error('No se pudo guardar la biblioteca al cerrar:', error)
+    }
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      void this.enqueuePersist().catch((error) => {
+        console.error('No se pudo guardar la biblioteca:', error)
+      })
+    }, SAVE_DEBOUNCE_MS)
+  }
+
+  private async persist(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    await this.enqueuePersist()
+  }
+
+  private enqueuePersist(): Promise<void> {
+    const run = async (): Promise<void> => {
+      const snapshot = JSON.stringify(this.state, null, 2)
+      await mkdir(this.dataDir, { recursive: true })
+      const tmp = `${this.stateFile}.tmp`
+      await writeFile(tmp, snapshot, 'utf8')
+      try {
+        await rename(tmp, this.stateFile)
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'EEXIST' || code === 'EPERM') {
+          await rm(this.stateFile, { force: true })
+          await rename(tmp, this.stateFile)
+        } else {
+          throw error
+        }
+      }
+    }
+    const next = this.writeChain.then(run, run)
+    this.writeChain = next.catch(() => undefined)
+    return next
+  }
+
+  private requireManga(id: string): StoredManga {
+    const manga = this.state.mangas.find((item) => item.id === id)
+    if (!manga) throw new Error('El manga ya no está en la biblioteca.')
+    return manga
+  }
+
+  private toPublicManga(manga: StoredManga): Manga {
+    const chapter = manga.lastRead
+      ? manga.chapters.find((item) => item.id === manga.lastRead?.chapterId)
+      : undefined
+    const lastRead = manga.lastRead && chapter
+      ? {
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          page: Math.max(0, Math.min(chapter.pages.length - 1, manga.lastRead.page)),
+          pageCount: chapter.pages.length,
+          updatedAt: manga.lastRead.updatedAt
+        }
+      : null
+
+    return {
+      id: manga.id,
+      title: manga.title,
+      addedAt: manga.addedAt,
+      favorite: manga.favorite,
+      coverUrl: manga.coverPage ? `mreader://cover/${manga.id}` : null,
+      chapters: manga.chapters.map((item) => ({
+        id: item.id,
+        title: item.title,
+        pageCount: item.pages.length
+      })),
+      lastRead,
+      collectionIds: this.state.collections
+        .filter((collection) => collection.mangaIds.includes(manga.id))
+        .map((collection) => collection.id),
+      sourceType: manga.sourceType
+    }
+  }
+
+  private sanitize(raw: unknown): StoredState {
+    const data = isRecord(raw) ? raw : {}
+    const settings = sanitizeSettings(data.settings)
+
+    const seenMangaIds = new Set<string>()
+    const mangas: StoredManga[] = []
+    if (Array.isArray(data.mangas)) {
+      for (const entry of data.mangas) {
+        const manga = sanitizeManga(entry)
+        if (!manga || seenMangaIds.has(manga.id)) continue
+        seenMangaIds.add(manga.id)
+        mangas.push(manga)
+      }
+    }
+
+    const collections: Collection[] = []
+    if (Array.isArray(data.collections)) {
+      const seenCollectionIds = new Set<string>()
+      for (const entry of data.collections) {
+        if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue
+        if (seenCollectionIds.has(entry.id)) continue
+        const name = prettyName(entry.name)
+        if (!name) continue
+        seenCollectionIds.add(entry.id)
+        collections.push({
+          id: entry.id,
+          name,
+          createdAt: asNumber(entry.createdAt, Date.now()),
+          mangaIds: Array.isArray(entry.mangaIds)
+            ? Array.from(new Set(entry.mangaIds.filter((id): id is string => typeof id === 'string' && seenMangaIds.has(id))))
+            : []
+        })
+      }
+    }
+
+    const historyById = new Map<string, HistoryEntry>()
+    if (Array.isArray(data.history)) {
+      for (const entry of data.history) {
+        if (!isRecord(entry)) continue
+        if (typeof entry.mangaId !== 'string' || typeof entry.chapterId !== 'string') continue
+        const manga = mangas.find((item) => item.id === entry.mangaId)
+        const chapter = manga?.chapters.find((item) => item.id === entry.chapterId)
+        if (!manga || !chapter) continue
+        const item: HistoryEntry = {
+          id: `${manga.id}:${chapter.id}`,
+          mangaId: manga.id,
+          chapterId: chapter.id,
+          page: Math.max(0, Math.min(chapter.pages.length - 1, Math.round(asNumber(entry.page, 0)))),
+          total: chapter.pages.length,
+          at: asNumber(entry.at, 0)
+        }
+        const existing = historyById.get(item.id)
+        if (!existing || existing.at < item.at) historyById.set(item.id, item)
+      }
+    }
+
+    const history = Array.from(historyById.values())
+      .sort((a, b) => b.at - a.at)
+      .slice(0, HISTORY_LIMIT)
+
+    return { version: 1, mangas, collections, history, settings }
+  }
+}

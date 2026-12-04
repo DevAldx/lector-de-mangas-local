@@ -1,0 +1,8 @@
+node_modules/
+out/
+dist/
+test-results/
+playwright-report/
+tests/.tmp/
+*.log
+.DS_Store

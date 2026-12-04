@@ -1,0 +1,27 @@
+appId: com.local.mangareader
+productName: Manga Reader
+directories:
+  output: dist
+files:
+  - out/**/*
+  - build/icon.png
+  - package.json
+asar: true
+asarUnpack:
+  - node_modules/pdfjs-dist/**/*
+  - node_modules/@napi-rs/canvas/**/*
+  - node_modules/@napi-rs/canvas-win32-x64-msvc/**/*
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+    - portable
+nsis:
+  artifactName: ${productName}-${version}-${arch}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+portable:
+  artifactName: ${productName}-${version}-${arch}-portable.${ext}

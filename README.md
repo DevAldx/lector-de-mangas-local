@@ -1,0 +1,125 @@
+# Manga Reader
+
+Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalista en español, con biblioteca, progreso de lectura, favoritos, colecciones, búsqueda e historial.
+
+## Características
+
+- **Biblioteca local** con portadas, nombre, último capítulo leído y porcentaje de progreso.
+- **Importación** de carpetas con imágenes o capítulos, y de archivos CBZ/ZIP o PDF.
+- **Lector** vertical u horizontal, con zoom, pantalla completa, navegación por teclado y ratón.
+- **Memoria de lectura**: al abrir un manga continúa en la última página leída.
+- **Favoritos, colecciones e historial** de lecturas recientes.
+- **Búsqueda y orden** por nombre o última lectura.
+- **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
+- **100 % local**: no hay cuentas, servidores ni conexión a internet. Los ajustes y el progreso se guardan en el equipo.
+
+Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Las páginas de los PDF se convierten a imágenes en la caché local al importarlos.
+
+## Uso
+
+```bash
+npm.cmd install
+npm.cmd run dev
+```
+
+En PowerShell este proyecto usa `npm.cmd` para evitar las restricciones de ejecución de scripts. En otras consolas puede usarse `npm`.
+
+### Comandos
+
+| Comando | Descripción |
+| --- | --- |
+| `npm.cmd run dev` | Inicia la aplicación en modo desarrollo. |
+| `npm.cmd run build` | Compila main, preload y renderer en `out/`. |
+| `npm.cmd run start` | Abre la compilación de producción. |
+| `npm.cmd run typecheck` | Comprueba los tipos con TypeScript. |
+| `npm.cmd test` | Ejecuta las pruebas unitarias con Vitest. |
+| `npm.cmd run test:e2e` | Ejecuta la prueba de interfaz con Playwright. |
+| `npm.cmd run dist` | Genera el instalador NSIS y la versión portable en `dist/`. |
+
+La prueba E2E usa la compilación existente en `out/`, así que conviene ejecutar `npm.cmd run build` antes.
+
+### Instalación en Windows
+
+`npm.cmd run dist` genera:
+
+- `dist/Manga Reader-0.1.0-x64-setup.exe`: instalador con acceso directo.
+- `dist/Manga Reader-0.1.0-x64-portable.exe`: versión portable sin instalación.
+
+La compilación no está firmada digitalmente, por lo que Windows puede mostrar un aviso de SmartScreen.
+
+## Cómo organiza los archivos
+
+- Una **carpeta con subcarpetas de imágenes, archivos CBZ/ZIP o PDF** se importa como un manga; cada subcarpeta o archivo se convierte en un capítulo.
+- Una **carpeta con imágenes sueltas** se importa como un manga de un solo capítulo.
+- Las **imágenes sueltas junto a capítulos** se agrupan en el capítulo «Sueltos».
+- Cada **archivo CBZ/ZIP o PDF** importado por separado se convierte en un manga con el capítulo «Capítulo 1».
+
+Al importar un CBZ/ZIP se extraen sus páginas; al importar un PDF se renderizan sus páginas como imágenes JPEG. Ambos procesos usan una caché local con nombres generados. Los archivos originales nunca se modifican. Al eliminar un manga solo se borra su copia en caché y su progreso.
+
+Los datos se guardan en el directorio `userData` de Electron (normalmente `%APPDATA%\Manga Reader`):
+
+```text
+Manga Reader/
+└── library/
+    ├── state.json   # biblioteca, progreso, colecciones y ajustes
+    └── cache/       # páginas extraídas de CBZ/ZIP o convertidas desde PDF
+```
+
+Para usar otro directorio de datos (por ejemplo en pruebas), define `MANGA_READER_DATA_DIR` antes de iniciar la aplicación.
+
+## Atajos del lector
+
+| Tecla | Acción |
+| --- | --- |
+| `←` / `→` | Página anterior / siguiente en modo horizontal. |
+| `↑` / `↓` | Desplazamiento suave en modo vertical. |
+| `Av Pág` / `Re Pág`, `Espacio` | Avanzar / retroceder en el capítulo. |
+| `Inicio` / `Fin` | Primera / última página. |
+| `+` / `-` | Aumentar / reducir zoom. |
+| `0` | Restablecer zoom al 100 %. |
+| `F` | Activar / salir de pantalla completa. |
+| `Esc` | Salir de pantalla completa o volver a la biblioteca. |
+
+En modo horizontal también se puede navegar con los botones laterales que aparecen al pasar el ratón.
+
+## Arquitectura
+
+```text
+src/
+├── main/                  # Proceso principal de Electron
+│   ├── index.ts           # Ciclo de vida y ventana sin marco
+│   ├── ipc.ts             # Canales IPC tipados
+│   ├── protocol.ts        # Esquema seguro mreader:// para imágenes
+│   └── library/
+│       ├── store.ts       # Persistencia atómica y modelo de biblioteca
+│       ├── importer.ts    # Detección de capítulos y extracción CBZ/ZIP o PDF
+│       ├── pdf.ts         # Renderizado de páginas PDF a imágenes JPEG
+│       └── types.ts       # Modelos internos con rutas y dimensiones
+├── preload/               # Puente contextBridge con API tipada
+├── renderer/              # Interfaz React 19 + TypeScript
+│   ├── src/
+│   │   ├── components/    # Barras, tarjetas, modales y menús
+│   │   ├── screens/       # Biblioteca, historial y lector
+│   │   ├── state/         # Biblioteca y avisos
+│   │   ├── styles/        # Sistema visual y estilos del lector
+│   │   └── lib/           # Colores, formato y errores
+│   └── index.html
+└── shared/                # Tipos, contrato IPC y utilidades comunes
+```
+
+Decisiones principales:
+
+- **Electron + electron-vite + React + TypeScript** para una aplicación de escritorio sin toolchain nativo.
+- **Sin base de datos**: un único `state.json` con escritura atómica y guardado diferido.
+- **Aislamiento**: `contextIsolation`, `sandbox` y preload con una API mínima; no hay `nodeIntegration` en el renderer.
+- **Imágenes fuera del renderer**: un esquema privilegiado `mreader://` resuelve únicamente rutas registradas en la biblioteca, evitando exponer el sistema de archivos.
+- **Caché de archivos comprimidos** con nombres de página generados para evitar rutas maliciosas dentro de un ZIP.
+- **PDF convertidos en segundo plano**: `pdfjs-dist` renderiza cada página con `@napi-rs/canvas` durante la importación, de modo que el lector sigue usando imágenes y el mismo esquema seguro `mreader://`.
+- **Dependencias de ejecución acotadas**: `adm-zip`, `image-size`, `pdfjs-dist`, `@napi-rs/canvas`, `lucide-react`, React y ReactDOM.
+
+## Pruebas
+
+- `tests/unit`: utilidades de texto, persistencia, colecciones, progreso e importación de carpetas, CBZ y PDF.
+- `tests/e2e`: flujo completo con una instancia real de Electron: importación de carpetas, CBZ y PDF, biblioteca, búsqueda, orden, lector vertical y horizontal, zoom, pantalla completa, memoria de página, favoritos, colecciones, ajustes, historial, persistencia tras reiniciar y borrado.
+
+Las capturas de la prueba E2E se guardan en `test-results/` y sirven como comprobación visual de cada pantalla.

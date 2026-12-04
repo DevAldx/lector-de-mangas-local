@@ -1,0 +1,266 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { createFixtures, type Fixtures } from '../helpers/fixtures'
+
+const projectRoot = resolve(__dirname, '..', '..')
+
+let dataDir: string
+let fixtures: Fixtures
+let app: ElectronApplication
+let page: Page
+const runtimeErrors: string[] = []
+
+async function launch(): Promise<void> {
+  app = await electron.launch({
+    args: ['.'],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      MANGA_READER_DATA_DIR: dataDir
+    }
+  })
+  page = await app.firstWindow()
+  page.on('pageerror', (error) => runtimeErrors.push(error.message))
+  await page.waitForSelector('.sidebar', { state: 'visible' })
+}
+
+async function close(): Promise<void> {
+  await app.close()
+}
+
+async function openMangaOptions(title: string): Promise<void> {
+  const card = page.locator('.manga-card').filter({
+    has: page.locator('.card-title', { hasText: title })
+  })
+  await card.hover()
+  await card.locator('.card-options').click({ force: true })
+  await expect(page.getByRole('dialog')).toBeVisible()
+}
+
+test.beforeAll(async () => {
+  dataDir = await mkdtemp(join(tmpdir(), 'mreader-e2e-'))
+  fixtures = await createFixtures(join(dataDir, 'fixtures'))
+})
+
+test.afterAll(async () => {
+  if (app) await app.close().catch(() => undefined)
+  await rm(dataDir, { recursive: true, force: true })
+})
+
+test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
+  test.setTimeout(120_000)
+
+  await launch()
+  await expect(page.locator('.titlebar')).toContainText('Manga Reader')
+  await expect(page.getByRole('heading', { name: 'Biblioteca', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tu biblioteca está vacía' })).toBeVisible()
+
+  await page.locator('.view-actions .import-button').click()
+  await expect(page.locator('.import-menu')).toContainText('Archivos CBZ / ZIP')
+  await expect(page.locator('.import-menu')).toContainText('Archivos PDF')
+  await expect(page.locator('.import-menu')).toContainText('Carpeta de manga')
+  await page.screenshot({ path: testInfo.outputPath('00-biblioteca-vacia.png') })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.import-menu')).toHaveCount(0)
+
+  const report = await page.evaluate(
+    (paths) => window.mangaAPI.importPaths(paths),
+    [fixtures.folderPath, fixtures.archivePath, fixtures.pdfPath]
+  )
+  expect(report.imported).toBe(3)
+  expect(report.errors).toEqual([])
+  await close()
+
+  await launch()
+  await expect(page.locator('.manga-card')).toHaveCount(3)
+  await expect(page.locator('.card-title').filter({ hasText: 'Manga de prueba' })).toHaveCount(1)
+  await expect(page.locator('.card-title').filter({ hasText: 'Tomo único' })).toHaveCount(1)
+  await expect(page.locator('.card-title').filter({ hasText: 'PDF de prueba' })).toHaveCount(1)
+  await expect(page.locator('.sidebar')).toContainText('3')
+  await page.locator('.manga-cover img').first().waitFor({ state: 'visible' })
+  await page.screenshot({ path: testInfo.outputPath('01-biblioteca.png') })
+
+  const layout = await page.evaluate(() => {
+    const sidebar = document.querySelector('.sidebar')?.getBoundingClientRect()
+    const main = document.querySelector('.main')?.getBoundingClientRect()
+    const cover = document.querySelector('.manga-cover')?.getBoundingClientRect()
+    return {
+      viewportWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      sidebarWidth: sidebar?.width ?? 0,
+      mainWidth: main?.width ?? 0,
+      coverRatio: cover ? cover.width / cover.height : 0
+    }
+  })
+  expect(layout.sidebarWidth).toBeGreaterThanOrEqual(200)
+  expect(layout.mainWidth).toBeGreaterThan(800)
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.viewportWidth)
+  expect(layout.coverRatio).toBeCloseTo(2 / 3, 1)
+
+  // --- Búsqueda y orden ---
+  await page.getByRole('textbox', { name: 'Buscar mangas' }).fill('tomo')
+  await expect(page.locator('.manga-card')).toHaveCount(1)
+  await expect(page.locator('.card-title')).toHaveText('Tomo único')
+  await page.getByRole('button', { name: 'Limpiar búsqueda' }).click()
+  await expect(page.locator('.manga-card')).toHaveCount(3)
+
+  await page.locator('.sort-select select').selectOption('title')
+  await expect(page.locator('.card-title').first()).toHaveText('Manga de prueba')
+  await expect
+    .poll(() => page.evaluate(() => window.mangaAPI.getState().then((state) => state.settings.sortBy)))
+    .toBe('title')
+
+  // --- Lector vertical y memoria de página ---
+  await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
+  await expect(page.locator('.reader')).toBeVisible()
+  await expect(page.locator('.page-counter')).toHaveText('1 / 2')
+  await expect(page.locator('.chapter-select option:checked')).toHaveText('Capítulo 01')
+  await page.screenshot({ path: testInfo.outputPath('02-lector-vertical.png') })
+
+  await page.locator('.v-scroll').focus()
+  await page.keyboard.press('End')
+  await expect(page.locator('.page-counter')).toHaveText('2 / 2')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.reader')).toHaveCount(0)
+  await expect(page.locator('.manga-card').filter({ hasText: 'Manga de prueba' })).toContainText('100%')
+
+  await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
+  await expect(page.locator('.page-counter')).toHaveText('2 / 2')
+
+  // --- Modo horizontal, capítulos, zoom y pantalla completa ---
+  await page.getByRole('button', { name: 'Cambiar a modo horizontal' }).click()
+  await expect(page.locator('.h-image')).toBeVisible()
+  const fitted = await page.evaluate(() => {
+    const stage = document.querySelector('.reader-stage')?.getBoundingClientRect()
+    const image = document.querySelector('.h-image')?.getBoundingClientRect()
+    return {
+      stageWidth: stage?.width ?? 0,
+      stageHeight: stage?.height ?? 0,
+      imageWidth: image?.width ?? 0,
+      imageHeight: image?.height ?? 0
+    }
+  })
+  expect(fitted.imageWidth).toBeLessThanOrEqual(fitted.stageWidth + 1)
+  expect(fitted.imageHeight).toBeLessThanOrEqual(fitted.stageHeight + 1)
+  await page.screenshot({ path: testInfo.outputPath('03-lector-horizontal.png') })
+
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator('.page-counter')).toHaveText('1 / 2')
+
+  await page.locator('.chapter-select').selectOption({ label: 'Capítulo 02' })
+  await expect(page.locator('.page-counter')).toHaveText('1 / 3')
+
+  await page.getByRole('button', { name: 'Aumentar zoom' }).click()
+  await expect(page.locator('.zoom-value')).toHaveText('110%')
+
+  await page.keyboard.press('f')
+  await expect
+    .poll(() => page.evaluate(() => window.mangaAPI.getWindowState().then((state) => state.fullscreen)))
+    .toBe(true)
+  await expect(page.locator('.titlebar')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect
+    .poll(() => page.evaluate(() => window.mangaAPI.getWindowState().then((state) => state.fullscreen)))
+    .toBe(false)
+  await expect(page.locator('.reader')).toBeVisible()
+  await expect(page.locator('.titlebar')).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.reader')).toHaveCount(0)
+
+  // --- Favoritos ---
+  await openMangaOptions('Manga de prueba')
+  await page.locator('.option-row-button').click()
+  await expect(page.locator('.switch')).toHaveClass(/on/)
+  await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
+
+  await page.getByRole('button', { name: /Favoritos/ }).click()
+  await expect(page.getByRole('heading', { name: 'Favoritos', exact: true })).toBeVisible()
+  await expect(page.locator('.manga-card')).toHaveCount(1)
+  await expect(page.locator('.card-title')).toHaveText('Manga de prueba')
+
+  // --- Colecciones ---
+  await page.getByRole('button', { name: 'Nueva colección' }).click()
+  await page.locator('#collection-name').fill('Shōnen')
+  await page.getByRole('button', { name: 'Crear colección' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.collection-row')).toContainText('Shōnen')
+
+  await page.getByRole('button', { name: /Biblioteca/ }).click()
+  await openMangaOptions('Manga de prueba')
+  await page.locator('.check-row').first().click()
+  await expect(page.locator('.check-row input').first()).toBeChecked()
+  await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
+  await page.locator('.collection-row').filter({ hasText: 'Shōnen' }).locator('.collection-select').click()
+  await expect(page.getByRole('heading', { name: 'Shōnen' })).toBeVisible()
+  await expect(page.locator('.manga-card')).toHaveCount(1)
+  await page.screenshot({ path: testInfo.outputPath('04-coleccion.png') })
+
+  // --- Ajustes y acento ---
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('button', { name: 'Usar color #5b9dff' }).click()
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()))
+    .toBe('#5b9dff')
+  await page.getByRole('button', { name: 'Horizontal' }).click()
+  await page.screenshot({ path: testInfo.outputPath('05-ajustes.png') })
+  await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
+
+  // --- Historial ---
+  await page.getByRole('button', { name: /Historial/ }).click()
+  await expect(page.getByRole('heading', { name: 'Historial', exact: true })).toBeVisible()
+  await expect(page.locator('.history-row')).toHaveCount(2)
+  await expect(page.locator('.history-row').first()).toContainText('Capítulo 02')
+  await page.screenshot({ path: testInfo.outputPath('06-historial.png') })
+
+  // --- Persistencia entre reinicios ---
+  await close()
+  await launch()
+  await expect(page.locator('.collection-row')).toContainText('Shōnen')
+  await expect(page.getByRole('button', { name: /Favoritos/ })).toContainText('1')
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()))
+    .toBe('#5b9dff')
+
+  await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
+  await expect(page.locator('.reader')).toBeVisible()
+  await expect(page.locator('.h-image')).toBeVisible()
+  await expect(page.locator('.page-counter')).toHaveText('1 / 3')
+  await expect(page.locator('.chapter-select option:checked')).toHaveText('Capítulo 02')
+  await page.keyboard.press('Escape')
+
+  // --- Eliminar colección ---
+  await page.locator('.collection-row').filter({ hasText: 'Shōnen' }).hover()
+  await page
+    .locator('.collection-row')
+    .filter({ hasText: 'Shōnen' })
+    .locator('.collection-delete')
+    .click({ force: true })
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Eliminar colección', exact: true }).click()
+  await expect(page.locator('.collection-row')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Biblioteca', exact: true })).toBeVisible()
+
+  // --- Lectura de un PDF importado ---
+  await page.locator('.manga-card').filter({ hasText: 'PDF de prueba' }).click()
+  await expect(page.locator('.reader')).toBeVisible()
+  await expect(page.locator('.page-counter')).toHaveText('1 / 2')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.page-counter')).toHaveText('2 / 2')
+  await page.screenshot({ path: testInfo.outputPath('07-lector-pdf.png') })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.reader')).toHaveCount(0)
+
+  // --- Eliminar un manga de la biblioteca ---
+  await openMangaOptions('Tomo único')
+  await page.getByRole('button', { name: 'Quitar de la biblioteca' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Tomo único')
+  await page.getByRole('dialog').getByRole('button', { name: 'Quitar manga', exact: true }).click()
+  await expect(page.locator('.manga-card')).toHaveCount(2)
+  await expect(page.locator('.card-title').filter({ hasText: 'Manga de prueba' })).toHaveCount(1)
+  await expect(page.locator('.card-title').filter({ hasText: 'PDF de prueba' })).toHaveCount(1)
+
+  expect(runtimeErrors).toEqual([])
+})
