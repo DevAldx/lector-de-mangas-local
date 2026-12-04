@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
 ### Cambiado
 
 - El modo manga sustituye al horizontal: doble página a pantalla completa (actual a la derecha, siguiente a la izquierda), lectura de derecha a izquierda y giro 3D de la hoja al cambiar de página.
