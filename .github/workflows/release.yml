@@ -1,0 +1,66 @@
+name: Publicar versión
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Comprobar que la etiqueta coincide con la versión
+        run: node scripts/check-version.mjs
+
+      - name: Comprobar tipos
+        run: npm.cmd run typecheck
+
+      - name: Ejecutar pruebas
+        run: npm.cmd test
+
+      - name: Compilar aplicación
+        run: npm.cmd run build
+
+      - name: Generar instaladores
+        run: npx.cmd electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Preparar notas de versión
+        run: node scripts/release-notes.mjs
+
+      - name: Crear release en GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $tag = "v$version"
+          $assets = @(
+            "dist/Manga-Reader-$version-x64-setup.exe"
+            "dist/Manga-Reader-$version-x64-setup.exe.blockmap"
+            "dist/Manga-Reader-$version-x64-portable.exe"
+            "dist/latest.yml"
+          )
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --notes-file release-notes.md
+          } else {
+            gh release create $tag @assets --title "Manga Reader v$version" --notes-file release-notes.md
+          }

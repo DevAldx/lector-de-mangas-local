@@ -4,6 +4,7 @@ import { LibraryStore } from './library/store'
 import { setPdfjsDirectory } from './library/pdf'
 import { registerIpc, sendWindowState } from './ipc'
 import { handleMediaProtocol, registerMediaScheme } from './protocol'
+import { clearAutoCheckTimer, initializeUpdater } from './updater'
 
 app.setName('Manga Reader')
 app.setAppUserModelId('com.local.mangareader')
@@ -39,6 +40,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    clearAutoCheckTimer()
     store.flushSync()
   })
 }
@@ -53,6 +55,7 @@ async function start(): Promise<void> {
   await store.load()
   handleMediaProtocol(store)
   registerIpc(store, () => mainWindow)
+  initializeUpdater()
 
   if (app.isPackaged) {
     const csp = [

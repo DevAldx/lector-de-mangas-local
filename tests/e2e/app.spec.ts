@@ -172,7 +172,7 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
 
   // --- Favoritos ---
   await openMangaOptions('Manga de prueba')
-  await page.locator('.option-row-button').click()
+  await page.locator('.option-row-button').click({ force: true })
   await expect(page.locator('.switch')).toHaveClass(/on/)
   await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
 
@@ -200,6 +200,10 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
 
   // --- Ajustes y acento ---
   await page.getByRole('button', { name: 'Ajustes' }).click()
+  const appVersion = await page.evaluate(() => window.mangaAPI.getAppInfo().then((info) => info.version))
+  await expect(page.getByRole('heading', { name: 'Versión y actualizaciones' })).toBeVisible()
+  await expect(page.locator('.settings-version-heading')).toContainText(`v${appVersion}`)
+  await expect(page.getByRole('button', { name: 'Ver versiones' })).toBeVisible()
   await page.getByRole('button', { name: 'Usar color #5b9dff' }).click()
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()))

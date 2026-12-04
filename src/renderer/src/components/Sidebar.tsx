@@ -15,6 +15,8 @@ interface SidebarProps {
   onNewCollection: () => void
   onDeleteCollection: (collection: Collection) => void
   onOpenSettings: () => void
+  appVersion?: string | null
+  updateAvailable?: boolean
 }
 
 export function Sidebar({
@@ -28,7 +30,9 @@ export function Sidebar({
   onOpenHistory,
   onNewCollection,
   onDeleteCollection,
-  onOpenSettings
+  onOpenSettings,
+  appVersion,
+  updateAvailable
 }: SidebarProps): ReactElement {
   return (
     <aside className="sidebar">
@@ -105,6 +109,10 @@ export function Sidebar({
         <button className="nav-item" onClick={onOpenSettings}>
           <Settings size={17} />
           <span>Ajustes</span>
+          {appVersion ? <span className="nav-count sidebar-version">v{appVersion}</span> : null}
+          {updateAvailable ? (
+            <span className="update-dot" title="Hay una actualización disponible" />
+          ) : null}
         </button>
       </div>
     </aside>

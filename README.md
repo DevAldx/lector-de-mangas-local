@@ -11,7 +11,8 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 - **Favoritos, colecciones e historial** de lecturas recientes.
 - **Búsqueda y orden** por nombre o última lectura.
 - **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
-- **100 % local**: no hay cuentas, servidores ni conexión a internet. Los ajustes y el progreso se guardan en el equipo.
+- **Actualizaciones desde GitHub** con aviso de versión nueva, descarga e instalación desde la propia app.
+- **Local por defecto**: no hay cuentas ni servidores. Los ajustes y el progreso se guardan en el equipo y la app solo se conecta a GitHub si buscas una actualización.
 
 Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Los PDF se importan al instante: sus páginas se convierten a imágenes en la caché local a medida que se van leyendo.
 
@@ -35,6 +36,11 @@ En PowerShell este proyecto usa `npm.cmd` para evitar las restricciones de ejecu
 | `npm.cmd test` | Ejecuta las pruebas unitarias con Vitest. |
 | `npm.cmd run test:e2e` | Ejecuta la prueba de interfaz con Playwright. |
 | `npm.cmd run dist` | Genera el instalador NSIS y la versión portable en `dist/`. |
+| `npm.cmd run release:patch` | Publica un parche: mueve `[Unreleased]`, sube la versión, crea commit y etiqueta. |
+| `npm.cmd run release:minor` | Publica una versión menor con el mismo flujo. |
+| `npm.cmd run release:major` | Publica una versión mayor con el mismo flujo. |
+| `npm.cmd run release:notes` | Genera `release-notes.md` desde `CHANGELOG.md`. |
+| `npm.cmd run check-version` | Comprueba que la etiqueta actual coincide con `package.json`. |
 
 La prueba E2E usa la compilación existente en `out/`, así que conviene ejecutar `npm.cmd run build` antes.
 
@@ -42,10 +48,43 @@ La prueba E2E usa la compilación existente en `out/`, así que conviene ejecuta
 
 `npm.cmd run dist` genera:
 
-- `dist/Manga Reader-0.1.0-x64-setup.exe`: instalador con acceso directo.
-- `dist/Manga Reader-0.1.0-x64-portable.exe`: versión portable sin instalación.
+- `dist/Manga-Reader-0.2.0-x64-setup.exe`: instalador con acceso directo.
+- `dist/Manga-Reader-0.2.0-x64-portable.exe`: versión portable sin instalación.
 
 La compilación no está firmada digitalmente, por lo que Windows puede mostrar un aviso de SmartScreen.
+
+## Actualizaciones y versiones
+
+La versión instalada se muestra en **Ajustes → Versión y actualizaciones** y junto al botón de Ajustes. La app consulta GitHub unos segundos después de arrancar y también permite buscar, descargar e instalar una actualización manualmente. El aviso de versión nueva aparece en la barra lateral.
+
+- **Instalador**: se actualiza solo desde GitHub Releases y se reinicia para aplicar la versión nueva.
+- **Versión portable**: no se actualiza automáticamente; usa **Ver versiones** para descargar la nueva compilación.
+
+El proyecto usa [versionado semántico](https://semver.org/lang/es/): `MAJOR.MINOR.PATCH`. Las versiones se publican con etiquetas `v0.2.0`, `v0.3.0`, etc.
+
+### Publicar una versión
+
+1. Añade los cambios a la sección `[Unreleased]` de `CHANGELOG.md` y confirma el trabajo:
+
+   ```bash
+   git add -A
+   git commit -m "Describe tus cambios"
+   ```
+
+2. Ejecuta el salto de versión correspondiente, por ejemplo:
+
+   ```bash
+   npm.cmd run release:minor
+   ```
+
+   El script comprueba que el árbol esté limpio, mueve las notas de `[Unreleased]` a una sección con la fecha, actualiza `package.json` y `package-lock.json`, y crea el commit `chore(release): vX.Y.Z` con su etiqueta.
+3. Sube el commit y la etiqueta:
+
+   ```bash
+   git push --follow-tags
+   ```
+
+La etiqueta activa `.github/workflows/release.yml`, que comprueba que la etiqueta coincide con `package.json`, ejecuta tipos y pruebas, genera los instaladores y publica un release de GitHub con los `.exe`, `latest.yml` y el `.blockmap`. A partir de ahí, las apps instaladas detectan la versión nueva.
 
 ## Cómo organiza los archivos
 
@@ -91,6 +130,7 @@ src/
 ├── main/                  # Proceso principal de Electron
 │   ├── index.ts           # Ciclo de vida y ventana sin marco
 │   ├── ipc.ts             # Canales IPC tipados
+│   ├── updater.ts         # Actualizaciones desde GitHub Releases
 │   ├── protocol.ts        # Esquema seguro mreader:// para imágenes
 │   └── library/
 │       ├── store.ts       # Persistencia atómica y modelo de biblioteca
@@ -102,7 +142,7 @@ src/
 │   ├── src/
 │   │   ├── components/    # Barras, tarjetas, modales y menús
 │   │   ├── screens/       # Biblioteca, historial y lector
-│   │   ├── state/         # Biblioteca y avisos
+│   │   ├── state/         # Biblioteca, avisos y actualizaciones
 │   │   ├── styles/        # Sistema visual y estilos del lector
 │   │   └── lib/           # Colores, formato y errores
 │   └── index.html
@@ -117,7 +157,8 @@ Decisiones principales:
 - **Imágenes fuera del renderer**: un esquema privilegiado `mreader://` resuelve únicamente rutas registradas en la biblioteca, evitando exponer el sistema de archivos.
 - **Caché de archivos comprimidos** con nombres de página generados para evitar rutas maliciosas dentro de un ZIP.
 - **PDF bajo demanda**: `pdfjs-dist` y `@napi-rs/canvas` renderizan cada página solo cuando se solicita, con un límite de trabajos simultáneos y una caché de documentos abiertos. El lector sigue usando imágenes y el mismo esquema seguro `mreader://`, y la importación de PDF grandes deja de bloquearse.
-- **Dependencias de ejecución acotadas**: `adm-zip`, `image-size`, `pdfjs-dist`, `@napi-rs/canvas`, `lucide-react`, React y ReactDOM.
+- **Actualizaciones con electron-updater**: `electron-builder` genera `app-update.yml` y `latest.yml` a partir de la configuración `publish`, y la app compara su versión con el último release de GitHub.
+- **Dependencias de ejecución acotadas**: `adm-zip`, `image-size`, `pdfjs-dist`, `@napi-rs/canvas`, `electron-updater`, `lucide-react`, React y ReactDOM.
 
 ## Pruebas
 

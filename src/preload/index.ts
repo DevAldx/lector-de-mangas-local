@@ -28,6 +28,17 @@ const api: MangaAPI = {
       callback(state)
     ipcRenderer.on('window:state', listener)
     return () => ipcRenderer.removeListener('window:state', listener)
+  },
+  getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdate: () => ipcRenderer.send('updater:install'),
+  openReleasesPage: () => ipcRenderer.invoke('updater:open-releases'),
+  onUpdateState: (callback) => {
+    const listener = (_event: IpcRendererEvent, state: Parameters<typeof callback>[0]) =>
+      callback(state)
+    ipcRenderer.on('updater:state', listener)
+    return () => ipcRenderer.removeListener('updater:state', listener)
   }
 }
 

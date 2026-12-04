@@ -92,3 +92,23 @@ export interface AppInfo {
   version: string
   platform: string
 }
+
+export type UpdateStatus =
+  | 'disabled'
+  | 'idle'
+  | 'checking'
+  | 'not-available'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+
+export interface UpdateState {
+  status: UpdateStatus
+  currentVersion: string
+  availableVersion: string | null
+  progress: number
+  message: string | null
+  portable: boolean
+  releasesUrl: string
+}

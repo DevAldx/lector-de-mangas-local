@@ -1,6 +1,7 @@
 node_modules/
 out/
 dist/
+release-notes.md
 test-results/
 playwright-report/
 tests/.tmp/

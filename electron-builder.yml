@@ -11,17 +11,22 @@ asarUnpack:
   - node_modules/pdfjs-dist/**/*
   - node_modules/@napi-rs/canvas/**/*
   - node_modules/@napi-rs/canvas-win32-x64-msvc/**/*
+publish:
+  provider: github
+  owner: DevAldx
+  repo: lector-de-mangas-local
+  releaseType: release
 win:
   icon: build/icon.ico
   target:
     - nsis
     - portable
 nsis:
-  artifactName: ${productName}-${version}-${arch}-setup.${ext}
+  artifactName: Manga-Reader-${version}-${arch}-setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
 portable:
-  artifactName: ${productName}-${version}-${arch}-portable.${ext}
+  artifactName: Manga-Reader-${version}-${arch}-portable.${ext}

@@ -4,6 +4,7 @@ import type { Collection, HistoryEntry, Manga } from '../../shared/types'
 import { accentVariables } from './lib/colors'
 import { useLibrary } from './state/LibraryProvider'
 import { useToast } from './state/ToastProvider'
+import { useUpdates } from './state/UpdateProvider'
 import type { LibrarySelection, ReaderTarget } from './types'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar } from './components/Sidebar'
@@ -18,6 +19,7 @@ import { Reader } from './screens/Reader'
 export default function App(): ReactElement {
   const { state, status, error, reload, removeManga, deleteCollection } = useLibrary()
   const { showToast } = useToast()
+  const { info, update } = useUpdates()
 
   const [selection, setSelection] = useState<LibrarySelection>({ kind: 'all' })
   const [showHistory, setShowHistory] = useState(false)
@@ -183,6 +185,8 @@ export default function App(): ReactElement {
           onNewCollection={() => setCreatingCollection(true)}
           onDeleteCollection={(collection: Collection) => setPendingCollectionId(collection.id)}
           onOpenSettings={() => setSettingsOpen(true)}
+          appVersion={update?.currentVersion ?? info?.version ?? null}
+          updateAvailable={update?.status === 'available' || update?.status === 'downloaded'}
         />
 
         <main className="main">

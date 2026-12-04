@@ -1113,6 +1113,117 @@
   color: var(--accent);
 }
 
+.sidebar-version {
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+}
+
+.update-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-left: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-faint);
+  animation: update-pulse 2.4s ease-in-out infinite;
+}
+
+.settings-version-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-version-heading .settings-hint {
+  margin-bottom: 11px;
+}
+
+.update-chip {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-faint);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.update-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #0c0c0f;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.update-status svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.update-status.is-highlight {
+  border-color: var(--accent-border);
+  background: var(--accent-faint);
+  color: var(--text);
+}
+
+.update-status.is-highlight svg {
+  color: var(--accent);
+}
+
+.update-status.is-error {
+  border-color: rgba(240, 113, 120, 0.28);
+  background: rgba(240, 113, 120, 0.07);
+  color: var(--danger);
+}
+
+.update-status.is-error svg {
+  color: var(--danger);
+}
+
+.update-progress {
+  height: 4px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-active);
+}
+
+.update-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 180ms var(--ease);
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@keyframes update-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px var(--accent-faint);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
 /* ---------- Manga options ---------- */
 
 .manga-summary {

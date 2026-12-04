@@ -4,6 +4,13 @@ import { join } from 'node:path'
 import type { ImportReport, Settings, WindowState } from '../shared/types'
 import { importPaths } from './library/importer'
 import { LibraryStore } from './library/store'
+import {
+  checkForUpdates,
+  downloadUpdate,
+  getUpdateState,
+  installUpdate,
+  openReleasesPage
+} from './updater'
 
 function requireString(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} no válido.`)
@@ -160,6 +167,16 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
     }
     return store.updateSettings(rawPatch as Partial<Settings>)
   })
+
+  ipcMain.handle('updater:get-state', () => getUpdateState())
+
+  ipcMain.handle('updater:check', () => checkForUpdates())
+
+  ipcMain.handle('updater:download', () => downloadUpdate())
+
+  ipcMain.on('updater:install', () => installUpdate())
+
+  ipcMain.handle('updater:open-releases', () => openReleasesPage())
 
   ipcMain.handle('window:get-state', () => {
     const win = getWindow()

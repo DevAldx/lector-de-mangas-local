@@ -6,6 +6,7 @@ import type {
   Manga,
   ProgressUpdate,
   Settings,
+  UpdateState,
   WindowState
 } from './types'
 
@@ -30,6 +31,12 @@ export interface MangaAPI {
   toggleMaximize(): void
   closeWindow(): void
   onWindowState(callback: (state: WindowState) => void): () => void
+  getUpdateState(): Promise<UpdateState>
+  checkForUpdates(): Promise<UpdateState>
+  downloadUpdate(): Promise<UpdateState>
+  installUpdate(): void
+  openReleasesPage(): Promise<void>
+  onUpdateState(callback: (state: UpdateState) => void): () => void
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -63,4 +70,14 @@ export function normalizeAccent(value: unknown): string | null {
   return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : null
 }
 
-export type { AppInfo, ChapterContent, ImportReport, LibraryState, Manga, ProgressUpdate, Settings, WindowState }
+export type {
+  AppInfo,
+  ChapterContent,
+  ImportReport,
+  LibraryState,
+  Manga,
+  ProgressUpdate,
+  Settings,
+  UpdateState,
+  WindowState
+}
