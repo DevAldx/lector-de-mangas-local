@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
 ### Añadido
 
 - Botón «Añadir mangas» dentro de cada colección para elegir, buscar y marcar mangas de la biblioteca sin salir de ella, con opciones para seleccionar o deseleccionar todos los resultados.

@@ -1,6 +1,6 @@
 {
   "name": "manga-reader",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Lector de mangas local, minimalista y sin conexión",
   "main": "./out/main/index.js",
   "private": true,
