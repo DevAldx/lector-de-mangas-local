@@ -129,28 +129,40 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
   await expect(page.locator('.page-counter')).toHaveText('2 / 2')
 
-  // --- Modo horizontal, capítulos, zoom y pantalla completa ---
-  await page.getByRole('button', { name: 'Cambiar a modo horizontal' }).click()
-  await expect(page.locator('.h-image')).toBeVisible()
+  // --- Modo manga: doble página, derecha a izquierda y giro 3D ---
+  await page.getByRole('button', { name: 'Cambiar a modo manga' }).click()
+  await expect(page.locator('.h-image')).toHaveCount(2)
+  await expect(page.locator('.page-counter')).toHaveText('1–2 / 2')
   const fitted = await page.evaluate(() => {
     const stage = document.querySelector('.reader-stage')?.getBoundingClientRect()
-    const image = document.querySelector('.h-image')?.getBoundingClientRect()
+    const left = document.querySelector('.h-image.is-left')?.getBoundingClientRect()
+    const right = document.querySelector('.h-image.is-right')?.getBoundingClientRect()
     return {
       stageWidth: stage?.width ?? 0,
       stageHeight: stage?.height ?? 0,
-      imageWidth: image?.width ?? 0,
-      imageHeight: image?.height ?? 0
+      left: left && { left: left.left, right: left.right, width: left.width, height: left.height },
+      right: right && { left: right.left, right: right.right, width: right.width, height: right.height }
     }
   })
-  expect(fitted.imageWidth).toBeLessThanOrEqual(fitted.stageWidth + 1)
-  expect(fitted.imageHeight).toBeLessThanOrEqual(fitted.stageHeight + 1)
-  await page.screenshot({ path: testInfo.outputPath('03-lector-horizontal.png') })
-
-  await page.keyboard.press('ArrowLeft')
-  await expect(page.locator('.page-counter')).toHaveText('1 / 2')
+  expect(fitted.left).toBeDefined()
+  expect(fitted.right).toBeDefined()
+  expect(fitted.right!.width).toBeLessThanOrEqual(fitted.stageWidth + 1)
+  expect(fitted.right!.height).toBeLessThanOrEqual(fitted.stageHeight + 1)
+  expect(Math.abs(fitted.left!.right - fitted.right!.left)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: testInfo.outputPath('03-lector-manga.png') })
 
   await page.locator('.chapter-select').selectOption({ label: 'Capítulo 02' })
-  await expect(page.locator('.page-counter')).toHaveText('1 / 3')
+  await expect(page.locator('.page-counter')).toHaveText('1–2 / 3')
+
+  // En modo manga, la flecha izquierda avanza y la derecha retrocede.
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator('.page-counter')).toHaveText('3 / 3')
+  await expect(page.locator('.manga-leaf')).toBeVisible()
+  await expect(page.locator('.manga-leaf')).toHaveCount(0)
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.page-counter')).toHaveText('1–2 / 3')
+  await expect(page.locator('.manga-leaf')).toBeVisible()
+  await expect(page.locator('.manga-leaf')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Aumentar zoom' }).click()
   await expect(page.locator('.zoom-value')).toHaveText('110%')
@@ -208,7 +220,7 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()))
     .toBe('#5b9dff')
-  await page.getByRole('button', { name: 'Horizontal' }).click()
+  await page.getByRole('button', { name: 'Manga', exact: true }).click()
   await page.screenshot({ path: testInfo.outputPath('05-ajustes.png') })
   await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
 
@@ -230,8 +242,8 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
 
   await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
   await expect(page.locator('.reader')).toBeVisible()
-  await expect(page.locator('.h-image')).toBeVisible()
-  await expect(page.locator('.page-counter')).toHaveText('1 / 3')
+  await expect(page.locator('.h-image')).toHaveCount(2)
+  await expect(page.locator('.page-counter')).toHaveText('1–2 / 3')
   await expect(page.locator('.chapter-select option:checked')).toHaveText('Capítulo 02')
   await page.keyboard.press('Escape')
 
@@ -250,24 +262,25 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   // --- Lectura de un PDF importado ---
   await page.locator('.manga-card').filter({ hasText: 'PDF de prueba' }).click()
   await expect(page.locator('.reader')).toBeVisible()
-  await expect(page.locator('.page-counter')).toHaveText('1 / 2')
+  await expect(page.locator('.page-counter')).toHaveText('1–2 / 2')
   await expect
     .poll(() =>
-      page
-        .locator('.h-image')
-        .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+      page.locator('.h-image').evaluateAll((images) =>
+        images.every((image) => {
+          const img = image as HTMLImageElement
+          return img.complete && img.naturalWidth > 0
+        })
+      )
     )
     .toBe(true)
-  await page.keyboard.press('ArrowRight')
-  await expect(page.locator('.page-counter')).toHaveText('2 / 2')
   await expect
     .poll(() =>
-      page
-        .locator('.h-image')
-        .evaluate(
-          (img: HTMLImageElement) =>
-            img.src.endsWith('/1') && img.complete && img.naturalWidth > 0
-        )
+      page.locator('.h-image.is-right').evaluate((img: HTMLImageElement) => img.src.endsWith('/0'))
+    )
+    .toBe(true)
+  await expect
+    .poll(() =>
+      page.locator('.h-image.is-left').evaluate((img: HTMLImageElement) => img.src.endsWith('/1'))
     )
     .toBe(true)
   await page.screenshot({ path: testInfo.outputPath('07-lector-pdf.png') })

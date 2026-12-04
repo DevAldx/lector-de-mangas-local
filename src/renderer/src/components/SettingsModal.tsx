@@ -118,11 +118,16 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
           <button
             className={settings.readingMode === 'horizontal' ? 'active' : ''}
             onClick={() => void updateSettings({ readingMode: 'horizontal' })}
+            title="Doble página, de derecha a izquierda"
           >
             <GalleryHorizontal size={15} />
-            Horizontal
+            Manga
           </button>
         </div>
+        <p className="settings-hint" style={{ margin: '10px 0 0' }}>
+          El modo manga muestra la página actual a la derecha y la siguiente a la izquierda, y avanza
+          de derecha a izquierda como un tomo físico.
+        </p>
       </section>
 
       <section className="settings-section">

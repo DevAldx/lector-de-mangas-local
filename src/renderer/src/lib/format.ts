@@ -48,3 +48,10 @@ function isSameDay(a: Date, b: Date): boolean {
 export function formatPage(page: number, total: number): string {
   return `${page + 1} / ${total}`
 }
+
+export function formatPageRange(page: number, total: number, spread: boolean): string {
+  if (!spread) return formatPage(page, total)
+  const last = Math.min(page + 1, total - 1)
+  if (last <= page) return formatPage(page, total)
+  return `${page + 1}–${last + 1} / ${total}`
+}

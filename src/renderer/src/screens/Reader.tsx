@@ -23,7 +23,7 @@ import {
   ZoomOut
 } from 'lucide-react'
 import type { ChapterContent, Manga } from '../../../shared/types'
-import { clamp, formatPage } from '../lib/format'
+import { clamp, formatPageRange } from '../lib/format'
 import { errorMessage } from '../lib/errors'
 import { useLibrary } from '../state/LibraryProvider'
 import { useToast } from '../state/ToastProvider'
@@ -40,6 +40,35 @@ const ZOOM_MIN = 0.5
 const ZOOM_MAX = 3
 const ZOOM_STEP = 0.1
 const UI_HIDE_DELAY = 2600
+const PAGE_FLIP_MS = 480
+
+type FlipDirection = 'next' | 'prev'
+
+interface PageFlip {
+  from: number
+  to: number
+  direction: FlipDirection
+  id: number
+}
+
+function fitSize(
+  meta: { width: number; height: number } | null | undefined,
+  stage: { width: number; height: number },
+  zoom: number,
+  maxWidth = stage.width
+): { width: number; height: number } | null {
+  if (!meta || stage.width <= 0 || stage.height <= 0 || maxWidth <= 0) return null
+  const fit = Math.min(maxWidth / meta.width, stage.height / meta.height)
+  return {
+    width: Math.max(1, Math.floor(meta.width * fit * zoom)),
+    height: Math.max(1, Math.floor(meta.height * fit * zoom))
+  }
+}
+
+function lastSpreadStart(total: number): number {
+  const last = Math.max(0, total - 1)
+  return last - (last % 2)
+}
 
 export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderProps): ReactElement {
   const { state, updateSettings, queueProgress, flushProgress } = useLibrary()
@@ -57,8 +86,10 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
   const [imageState, setImageState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
   const [verticalWidth, setVerticalWidth] = useState(0)
+  const [flip, setFlip] = useState<PageFlip | null>(null)
 
   const entryPageRef = useRef<number | 'last'>(target.page)
+  const flipCounter = useRef(0)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const holdUi = useRef(false)
   const fullscreenRef = useRef(false)
@@ -79,8 +110,6 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     chapterIndex >= 0 && chapterIndex < manga.chapters.length - 1
       ? manga.chapters[chapterIndex + 1]?.id ?? null
       : null
-
-  const pageMeta = chapter?.pages[page]
 
   const pageUrl = useCallback(
     (index: number) =>
@@ -124,8 +153,10 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
 
   useEffect(() => {
     if (!chapter || chapter.chapterId !== chapterId || chapter.pages.length === 0) return
-    queueProgress(manga.id, chapterId, clamp(page, 0, chapter.pages.length - 1))
-  }, [chapter, chapterId, page, manga.id, queueProgress])
+    const spread = mode === 'horizontal' && chapter.pages.length > 1
+    const progressPage = spread ? Math.min(page + 1, chapter.pages.length - 1) : page
+    queueProgress(manga.id, chapterId, clamp(progressPage, 0, chapter.pages.length - 1))
+  }, [chapter, chapterId, mode, page, manga.id, queueProgress])
 
   useEffect(() => {
     return () => {
@@ -236,14 +267,42 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     return () => observer.disconnect()
   }, [mode])
 
-  const displaySize = useMemo(() => {
-    if (!pageMeta || stageSize.width <= 0 || stageSize.height <= 0) return null
-    const fit = Math.min(stageSize.width / pageMeta.width, stageSize.height / pageMeta.height)
-    return {
-      width: Math.max(1, Math.floor(pageMeta.width * fit * zoom)),
-      height: Math.max(1, Math.floor(pageMeta.height * fit * zoom))
-    }
-  }, [pageMeta, stageSize, zoom])
+  const isSpread = mode === 'horizontal' && total > 1
+
+  // En modo manga se muestran dos páginas: la actual a la derecha y la siguiente a la izquierda.
+  // Durante el giro, el lado que queda debajo mantiene la página que se está ocultando.
+  const rightPage = flip?.direction === 'prev' ? flip.from : page
+  const leftPage = isSpread
+    ? flip?.direction === 'next'
+      ? flip.from + 1
+      : page + 1
+    : null
+  const hasLeftPage = leftPage !== null && leftPage >= 0 && leftPage < total
+
+  const maxPageWidth = isSpread ? stageSize.width / 2 : stageSize.width
+  const rightSize = useMemo(
+    () => fitSize(chapter?.pages[rightPage], stageSize, zoom, maxPageWidth),
+    [chapter, rightPage, stageSize, zoom, maxPageWidth]
+  )
+  const leftSize = useMemo(
+    () =>
+      hasLeftPage && leftPage !== null
+        ? fitSize(chapter?.pages[leftPage], stageSize, zoom, maxPageWidth)
+        : null,
+    [chapter, hasLeftPage, leftPage, stageSize, zoom, maxPageWidth]
+  )
+
+  const leafFrontPage = flip ? (flip.direction === 'next' ? flip.from : flip.to) : null
+  const leafBackPage = flip
+    ? flip.direction === 'next'
+      ? flip.to + 1
+      : flip.from + 1
+    : null
+  const hasLeafFront = leafFrontPage !== null && leafFrontPage >= 0 && leafFrontPage < total
+  const hasLeafBack = leafBackPage !== null && leafBackPage >= 0 && leafBackPage < total
+
+  const visibleLast = isSpread ? Math.min(page + 1, total - 1) : page
+  const lastPageStart = isSpread ? lastSpreadStart(total) : Math.max(0, total - 1)
 
   const verticalPagesWidth = verticalWidth > 0
     ? Math.round(Math.min(verticalWidth, 980) * zoom)
@@ -253,6 +312,7 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
 
   const switchChapter = useCallback((nextId: string, startPage: number | 'last') => {
     entryPageRef.current = startPage
+    setFlip(null)
     setChapter(null)
     setLoadError(null)
     setLoading(true)
@@ -260,22 +320,34 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
   }, [])
 
   const goNext = useCallback(() => {
-    if (page < total - 1) {
-      setPage(page + 1)
+    const step = isSpread ? 2 : 1
+    if (page + step < total) {
+      const nextPage = page + step
+      if (mode === 'horizontal') {
+        flipCounter.current += 1
+        setFlip({ from: page, to: nextPage, direction: 'next', id: flipCounter.current })
+      }
+      setPage(nextPage)
     } else if (nextChapterId) {
       switchChapter(nextChapterId, 0)
     } else {
       showToast('Has llegado al final del manga.', 'info')
     }
-  }, [nextChapterId, page, showToast, switchChapter, total])
+  }, [isSpread, mode, nextChapterId, page, showToast, switchChapter, total])
 
   const goPrevious = useCallback(() => {
-    if (page > 0) {
-      setPage(page - 1)
+    const step = isSpread ? 2 : 1
+    if (page - step >= 0) {
+      const previousPage = page - step
+      if (mode === 'horizontal') {
+        flipCounter.current += 1
+        setFlip({ from: page, to: previousPage, direction: 'prev', id: flipCounter.current })
+      }
+      setPage(previousPage)
     } else if (previousChapterId) {
       switchChapter(previousChapterId, 'last')
     }
-  }, [page, previousChapterId, switchChapter])
+  }, [isSpread, mode, page, previousChapterId, switchChapter])
 
   const zoomIn = useCallback(() => {
     setZoom((value) => Math.min(ZOOM_MAX, Math.round((value + ZOOM_STEP) * 10) / 10))
@@ -295,12 +367,20 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
   const jumpToPage = useCallback(
     (index: number) => {
       if (!chapter) return
-      const next = clamp(index, 0, Math.max(0, chapter.pages.length - 1))
+      let next = clamp(index, 0, Math.max(0, chapter.pages.length - 1))
+      if (isSpread) next -= next % 2
+      setFlip(null)
       setPage(next)
       if (mode === 'vertical') scrollToPage(next)
     },
-    [chapter, mode, scrollToPage]
+    [chapter, isSpread, mode, scrollToPage]
   )
+
+  // En modo manga la página actual siempre inicia una doble página.
+  useEffect(() => {
+    if (mode !== 'horizontal' || !chapter) return
+    setPage((value) => (value % 2 === 1 ? value - 1 : value))
+  }, [chapter, mode])
 
   // Al cargar un capítulo en vertical, colocar la vista en la página recordada.
   useEffect(() => {
@@ -333,16 +413,24 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     setImageState('loading')
   }, [chapterId, page])
 
-  // Precargar páginas contiguas.
+  // Limpiar el giro de página si la animación no termina (ventana oculta, etc.).
+  useEffect(() => {
+    if (!flip) return
+    const timer = setTimeout(() => setFlip(null), PAGE_FLIP_MS + 160)
+    return () => clearTimeout(timer)
+  }, [flip])
+
+  // Precargar las páginas de las dobles páginas contiguas.
   useEffect(() => {
     if (mode !== 'horizontal' || !chapter) return
-    for (const offset of [-1, 1]) {
+    const offsets = isSpread ? [-2, -1, 1, 2, 3] : [-1, 1]
+    for (const offset of offsets) {
       const index = page + offset
       if (index < 0 || index >= chapter.pages.length) continue
       const image = new Image()
       image.src = pageUrl(index)
     }
-  }, [mode, chapter, page, pageUrl])
+  }, [isSpread, mode, chapter, page, pageUrl])
 
   /* ---------- Scroll vertical ---------- */
 
@@ -409,18 +497,21 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
       }
 
       if (mode === 'horizontal') {
-        if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+        // Modo manga: se lee de derecha a izquierda.
+        if (event.key === 'ArrowLeft' || event.key === 'PageDown' || event.key === ' ') {
           event.preventDefault()
           goNext()
-        } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+        } else if (event.key === 'ArrowRight' || event.key === 'PageUp') {
           event.preventDefault()
           goPrevious()
         } else if (event.key === 'Home') {
           event.preventDefault()
+          setFlip(null)
           setPage(0)
         } else if (event.key === 'End') {
           event.preventDefault()
-          setPage(Math.max(0, total - 1))
+          setFlip(null)
+          setPage(lastPageStart)
         }
         return
       }
@@ -451,14 +542,14 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [goNext, goPrevious, handleClose, mode, toggleFullscreen, total, zoomIn, zoomOut])
+  }, [goNext, goPrevious, handleClose, lastPageStart, mode, toggleFullscreen, zoomIn, zoomOut])
 
   /* ---------- Render ---------- */
 
   const canPrevious = page > 0 || previousChapterId !== null
-  const canNext = page < total - 1 || nextChapterId !== null
+  const canNext = visibleLast < total - 1 || nextChapterId !== null
   const zoomPercent = Math.round(zoom * 100)
-  const sliderFill = total <= 1 ? 100 : (page / (total - 1)) * 100
+  const sliderFill = total <= 1 ? 100 : (visibleLast / (total - 1)) * 100
 
   return (
     <div className="reader" onMouseMove={revealUi}>
@@ -504,8 +595,8 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
           <button
             className="reader-icon-button"
             onClick={() => void updateSettings({ readingMode: mode === 'vertical' ? 'horizontal' : 'vertical' })}
-            title={mode === 'vertical' ? 'Cambiar a modo horizontal' : 'Cambiar a modo vertical'}
-            aria-label={mode === 'vertical' ? 'Cambiar a modo horizontal' : 'Cambiar a modo vertical'}
+            title={mode === 'vertical' ? 'Cambiar a modo manga' : 'Cambiar a modo vertical'}
+            aria-label={mode === 'vertical' ? 'Cambiar a modo manga' : 'Cambiar a modo vertical'}
           >
             {mode === 'vertical' ? <Rows3 size={16} /> : <GalleryHorizontal size={16} />}
           </button>
@@ -616,24 +707,71 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
           ) : (
             <>
               <div className="h-scroll" ref={hScrollRef}>
-                {displaySize ? (
-                  <img
-                    className="h-image"
-                    src={pageUrl(page)}
-                    alt={`Página ${page + 1}`}
-                    draggable={false}
-                    style={{
-                      width: displaySize.width,
-                      height: displaySize.height,
-                      opacity: imageState === 'error' ? 0 : 1
-                    }}
-                    onLoad={() => setImageState('ready')}
-                    onError={() => setImageState('error')}
-                  />
-                ) : null}
+                <div className={`h-spread${isSpread ? ' is-spread' : ''}`}>
+                  {isSpread ? (
+                    <div className="h-slot h-slot-left">
+                      {hasLeftPage && leftPage !== null && leftSize ? (
+                        <img
+                          className="h-image is-left"
+                          src={pageUrl(leftPage)}
+                          alt={`Página ${leftPage + 1}`}
+                          draggable={false}
+                          style={{ width: leftSize.width, height: leftSize.height }}
+                        />
+                      ) : rightSize ? (
+                        <span
+                          className="h-page-spacer"
+                          style={{ width: rightSize.width, height: rightSize.height }}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="h-slot h-slot-right">
+                    {rightSize ? (
+                      <img
+                        className="h-image is-right"
+                        src={pageUrl(rightPage)}
+                        alt={`Página ${rightPage + 1}`}
+                        draggable={false}
+                        style={{
+                          width: rightSize.width,
+                          height: rightSize.height,
+                          opacity: imageState === 'error' ? 0 : 1
+                        }}
+                        onLoad={() => setImageState('ready')}
+                        onError={() => setImageState('error')}
+                      />
+                    ) : null}
+
+                    {flip ? (
+                      <div
+                        key={flip.id}
+                        className={`manga-leaf is-${flip.direction}`}
+                        aria-hidden="true"
+                        onAnimationEnd={(event) => {
+                          if (event.target === event.currentTarget) setFlip(null)
+                        }}
+                      >
+                        <div className="manga-leaf-face is-front">
+                          {hasLeafFront && leafFrontPage !== null ? (
+                            <img src={pageUrl(leafFrontPage)} alt="" draggable={false} />
+                          ) : null}
+                        </div>
+                        <div className="manga-leaf-face is-back">
+                          {hasLeafBack && leafBackPage !== null ? (
+                            <img src={pageUrl(leafBackPage)} alt="" draggable={false} />
+                          ) : null}
+                        </div>
+                        <span className="manga-leaf-shade" />
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
               </div>
 
-              {imageState === 'loading' ? (
+              {flip === null && imageState === 'loading' ? (
                 <div className="image-loading">
                   <span className="spinner" />
                 </div>
@@ -649,9 +787,10 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
                   <div className="h-nav-zone left">
                     <button
                       className="h-nav-button"
-                      onClick={goPrevious}
-                      disabled={!canPrevious}
-                      aria-label="Página anterior"
+                      onClick={goNext}
+                      disabled={!canNext}
+                      aria-label="Página siguiente"
+                      title="Página siguiente (se lee de derecha a izquierda)"
                     >
                       <ChevronLeft size={22} />
                     </button>
@@ -659,9 +798,10 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
                   <div className="h-nav-zone right">
                     <button
                       className="h-nav-button"
-                      onClick={goNext}
-                      disabled={!canNext}
-                      aria-label="Página siguiente"
+                      onClick={goPrevious}
+                      disabled={!canPrevious}
+                      aria-label="Página anterior"
+                      title="Página anterior (se lee de derecha a izquierda)"
                     >
                       <ChevronRight size={22} />
                     </button>
@@ -680,7 +820,9 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
         onFocusCapture={() => holdControls(true)}
         onBlurCapture={() => holdControls(false)}
       >
-        <span className="page-counter">{total > 0 ? formatPage(page, total) : '—'}</span>
+        <span className="page-counter">
+          {total > 0 ? formatPageRange(page, total, isSpread) : '—'}
+        </span>
         <input
           className="page-slider"
           type="range"

@@ -6,7 +6,7 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 
 - **Biblioteca local** con portadas, nombre, último capítulo leído y porcentaje de progreso.
 - **Importación** de carpetas con imágenes o capítulos, y de archivos CBZ/ZIP o PDF.
-- **Lector** vertical u horizontal, con zoom, pantalla completa, navegación por teclado y ratón.
+- **Lector** vertical o manga (doble página de derecha a izquierda, con giro 3D), zoom, pantalla completa, navegación por teclado y ratón.
 - **Memoria de lectura**: al abrir un manga continúa en la última página leída.
 - **Favoritos, colecciones e historial** de lecturas recientes.
 - **Búsqueda y orden** por nombre o última lectura.
@@ -112,7 +112,7 @@ Para usar otro directorio de datos (por ejemplo en pruebas), define `MANGA_READE
 
 | Tecla | Acción |
 | --- | --- |
-| `←` / `→` | Página anterior / siguiente en modo horizontal. |
+| `←` / `→` | Siguiente / anterior doble página en modo manga (se lee de derecha a izquierda). |
 | `↑` / `↓` | Desplazamiento suave en modo vertical. |
 | `Av Pág` / `Re Pág`, `Espacio` | Avanzar / retroceder en el capítulo. |
 | `Inicio` / `Fin` | Primera / última página. |
@@ -121,7 +121,7 @@ Para usar otro directorio de datos (por ejemplo en pruebas), define `MANGA_READE
 | `F` | Activar / salir de pantalla completa. |
 | `Esc` | Salir de pantalla completa o volver a la biblioteca. |
 
-En modo horizontal también se puede navegar con los botones laterales que aparecen al pasar el ratón.
+En modo manga la página actual se muestra a la derecha y la siguiente a la izquierda. También se puede navegar con los botones laterales que aparecen al pasar el ratón: el botón izquierdo avanza y el derecho retrocede. Cada cambio de doble página gira la hoja como en un tomo de papel.
 
 ## Arquitectura
 
@@ -163,6 +163,6 @@ Decisiones principales:
 ## Pruebas
 
 - `tests/unit`: utilidades de texto, persistencia, colecciones, progreso e importación de carpetas, CBZ y PDF.
-- `tests/e2e`: flujo completo con una instancia real de Electron: importación de carpetas, CBZ y PDF, biblioteca, búsqueda, orden, lector vertical y horizontal, zoom, pantalla completa, memoria de página, favoritos, colecciones, ajustes, historial, persistencia tras reiniciar y borrado.
+- `tests/e2e`: flujo completo con una instancia real de Electron: importación de carpetas, CBZ y PDF, biblioteca, búsqueda, orden, lector vertical y manga (doble página de derecha a izquierda con giro 3D), zoom, pantalla completa, memoria de página, favoritos, colecciones, ajustes, historial, persistencia tras reiniciar y borrado.
 
 Las capturas de la prueba E2E se guardan en `test-results/` y sirven como comprobación visual de cada pantalla.
