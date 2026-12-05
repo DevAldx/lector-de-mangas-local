@@ -62,6 +62,7 @@ async function createServerFixture(): Promise<{
       }
     ],
     lastRead: null,
+    status: 'new',
     sourceType: 'folder',
     sourcePath: join(dataDir, 'origen', 'Manga de prueba')
   }
@@ -127,6 +128,38 @@ describe('LibraryServer', () => {
       expect(cover.status).toBe(200)
       expect(cover.headers.get('content-type')).toBe('image/png')
       expect(Buffer.from(await cover.arrayBuffer())).toEqual(PNG_1X1)
+    } finally {
+      await server.dispose()
+    }
+  })
+
+  it('cambia el estado de lectura desde la API', async () => {
+    const { server, port, token } = await createServerFixture()
+    try {
+      const headers = {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
+      }
+      const response = await fetch(`http://127.0.0.1:${port}/api/manga/manga-1/status`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ status: 'completed' })
+      })
+      expect(response.status).toBe(200)
+      const manga = (await response.json()) as { status: string }
+      expect(manga.status).toBe('completed')
+
+      const invalid = await fetch(`http://127.0.0.1:${port}/api/manga/manga-1/status`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ status: 'inventado' })
+      })
+      expect(invalid.status).toBe(400)
+
+      const state = (await (
+        await fetch(`http://127.0.0.1:${port}/api/state`, { headers })
+      ).json()) as { mangas: Array<{ status: string }> }
+      expect(state.mangas[0].status).toBe('completed')
     } finally {
       await server.dispose()
     }

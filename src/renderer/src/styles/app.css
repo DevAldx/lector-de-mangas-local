@@ -550,7 +550,7 @@
 
 .card-options {
   position: absolute;
-  top: 8px;
+  top: 38px;
   right: 8px;
   width: 26px;
   height: 26px;
@@ -574,6 +574,82 @@
 
 .card-options:hover {
   background: rgba(30, 30, 37, 0.94);
+}
+
+/* ---------- Estados de lectura ---------- */
+
+.status-chip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  max-width: calc(100% - 46px);
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(9, 9, 11, 0.62);
+  backdrop-filter: blur(8px);
+  color: #f4f4f7;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.015em;
+  text-align: center;
+  text-align-last: center;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background-color 140ms, border-color 140ms, color 140ms;
+}
+
+.status-chip:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.status-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.status-chip option {
+  color: #111114;
+  background: #f4f4f7;
+}
+
+.status-chip[data-status='new'] {
+  background: rgba(59, 130, 246, 0.34);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #dbeafe;
+}
+
+.status-chip[data-status='pending'] {
+  background: rgba(148, 163, 184, 0.3);
+  border-color: rgba(148, 163, 184, 0.5);
+  color: #e2e8f0;
+}
+
+.status-chip[data-status='reading'] {
+  background: rgba(167, 139, 250, 0.32);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #ede9fe;
+}
+
+.status-chip[data-status='completed'] {
+  background: rgba(34, 197, 94, 0.3);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #dcfce7;
+}
+
+.status-chip[data-status='paused'] {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+}
+
+.status-chip[data-status='dropped'] {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fee2e2;
 }
 
 .cover-progress {
@@ -1494,6 +1570,75 @@
 .switch.on::after {
   transform: translateX(16px);
   background: var(--accent-contrast);
+}
+
+.status-picker {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.status-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color 130ms, border-color 130ms, color 130ms;
+}
+
+.status-option:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.status-option.is-active {
+  border-color: var(--status-color, var(--accent));
+  background: color-mix(in srgb, var(--status-color, var(--accent)) 18%, transparent);
+  color: var(--text);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--status-color, var(--accent));
+}
+
+.status-option[data-status='new'] {
+  --status-color: #3b82f6;
+}
+
+.status-option[data-status='pending'] {
+  --status-color: #94a3b8;
+}
+
+.status-option[data-status='reading'] {
+  --status-color: #a78bfa;
+}
+
+.status-option[data-status='completed'] {
+  --status-color: #22c55e;
+}
+
+.status-option[data-status='paused'] {
+  --status-color: #f59e0b;
+}
+
+.status-option[data-status='dropped'] {
+  --status-color: #ef4444;
 }
 
 .collection-picker {

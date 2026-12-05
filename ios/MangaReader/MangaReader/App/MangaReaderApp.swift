@@ -25,15 +25,41 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
+    @State private var section: LibrarySection = .library
+    @State private var sidebarOpen = false
 
     private var accent: Color {
         Color(hex: library.settings.accent) ?? .red
     }
 
     var body: some View {
-        NavigationStack {
-            LibraryView(showSettings: $showSettings)
+        ZStack(alignment: .leading) {
+            NavigationStack {
+                LibraryView(
+                    showSettings: $showSettings,
+                    section: $section,
+                    onOpenSidebar: { sidebarOpen = true }
+                )
+            }
+
+            if sidebarOpen {
+                SidebarView(
+                    selection: section,
+                    onSelect: { selected in
+                        section = selected
+                        sidebarOpen = false
+                    },
+                    onOpenSettings: {
+                        sidebarOpen = false
+                        showSettings = true
+                    },
+                    onClose: { sidebarOpen = false }
+                )
+                .transition(.move(edge: .leading))
+                .zIndex(1)
+            }
         }
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: sidebarOpen)
         .tint(accent)
         .sheet(isPresented: $showSettings) {
             NavigationStack {

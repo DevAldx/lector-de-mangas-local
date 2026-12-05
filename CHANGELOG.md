@@ -6,6 +6,19 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- Estados de lectura únicos por manga (Nuevo, Pendiente, Leyendo, Completado, En pausa y Abandonado) con etiqueta sobre la portada y cambio inmediato desde la tarjeta o el menú de opciones.
+- Endpoint `PUT /api/manga/:id/status` y soporte en el cliente iOS para cambiar el estado sin recargar la biblioteca.
+- Menú lateral en iOS con gesto desde el borde, Biblioteca, Favoritos, Historial, Colecciones y Ajustes, además de favorito visible y barra de progreso con porcentaje en cada portada.
+- Ajustes de iOS reorganizados por categorías reales (Lectura, Apariencia, Conexión, Servidor, Biblioteca y Dispositivo).
+
+### Cambiado
+
+- Los mangas nuevos se marcan como «Nuevo» y pasan a «Leyendo» al guardar el primer progreso. Los estados elegidos a mano se respetan en lecturas y escaneos posteriores.
+- Los estados antiguos se migran automáticamente: con progreso pasan a «Leyendo»; sin progreso, a «Nuevo».
+- El icono de iOS usa el mismo logo que la app de PC.
+
 ## [0.3.1] - 2026-12-03
 
 ### Añadido

@@ -126,6 +126,11 @@ struct ServerClient {
         try await send("api/favorite/\(escaped(mangaId))", method: "POST")
     }
 
+    func setStatus(mangaId: String, status: MangaStatus) async throws -> Manga {
+        let body = try JSONEncoder().encode(StatusRequest(status: status))
+        return try await send("api/manga/\(escaped(mangaId))/status", method: "PUT", body: body)
+    }
+
     func updateSettings(_ settings: ReaderSettings) async throws -> ReaderSettings {
         let body = try JSONEncoder().encode(settings)
         return try await send("api/settings", method: "PUT", body: body)
@@ -277,6 +282,10 @@ private struct ProgressRequest: Encodable {
 
 private struct CollectionRequest: Encodable {
     let name: String
+}
+
+private struct StatusRequest: Encodable {
+    let status: MangaStatus
 }
 
 private struct MangaCollectionsRequest: Encodable {

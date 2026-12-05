@@ -95,12 +95,42 @@ struct MangaDetailView: View {
                     .font(.title3.weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
 
+                Menu {
+                    ForEach(MangaStatus.allCases) { status in
+                        Button {
+                            Task { await library.setStatus(mangaId: manga.id, status: status) }
+                        } label: {
+                            Label(
+                                status.label,
+                                systemImage: manga.status == status ? "checkmark.circle.fill" : "circle"
+                            )
+                        }
+                    }
+                } label: {
+                    StatusBadge(status: manga.status)
+                }
+                .buttonStyle(.plain)
+
                 if let lastRead = manga.lastRead {
                     Text("Última lectura: \(lastRead.chapterTitle)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    ProgressView(value: manga.progress)
-                        .tint(Color(hex: library.settings.accent) ?? .red)
+                    HStack(spacing: 8) {
+                        Capsule()
+                            .fill(.white.opacity(0.16))
+                            .frame(height: 5)
+                            .overlay(alignment: .leading) {
+                                GeometryReader { proxy in
+                                    Capsule()
+                                        .fill(Color(hex: library.settings.accent) ?? .red)
+                                        .frame(width: proxy.size.width * CGFloat(manga.progress))
+                                }
+                            }
+                        Text("\(manga.progressPercent)%")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 } else {
                     Text("Todavía sin empezar")
                         .font(.caption)

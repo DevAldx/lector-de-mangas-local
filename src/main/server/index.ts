@@ -9,6 +9,7 @@ import { networkInterfaces } from 'node:os'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { FSWatcher } from 'chokidar'
+import { isMangaStatus } from '../../shared/api'
 import type {
   LibraryScanReport,
   LibraryState,
@@ -721,6 +722,15 @@ export class LibraryServer {
       if (resource === 'favorite' && id && method === 'POST') {
         await this.store.toggleFavorite(id)
         sendJson(res, 200, this.rewriteState(this.store.getPublicState()))
+        return
+      }
+
+      if (resource === 'manga' && id && id2 === 'status' && method === 'PUT') {
+        const body = await readJson(req)
+        const status = requireString(body.status, 'Estado')
+        if (!isMangaStatus(status)) throw new Error('Estado de lectura no válido.')
+        const manga = await this.store.setMangaStatus(id, status)
+        sendJson(res, 200, this.rewriteManga(manga))
         return
       }
 

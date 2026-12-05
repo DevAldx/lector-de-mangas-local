@@ -10,6 +10,7 @@ const api: MangaAPI = {
   importPaths: (paths) => ipcRenderer.invoke('library:import-paths', paths),
   removeManga: (id) => ipcRenderer.invoke('library:remove-manga', id),
   toggleFavorite: (id) => ipcRenderer.invoke('library:toggle-favorite', id),
+  setMangaStatus: (id, status) => ipcRenderer.invoke('library:set-manga-status', id, status),
   createCollection: (name) => ipcRenderer.invoke('library:create-collection', name),
   deleteCollection: (id) => ipcRenderer.invoke('library:delete-collection', id),
   setMangaCollections: (mangaId, collectionIds) =>

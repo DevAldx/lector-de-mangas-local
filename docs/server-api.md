@@ -55,6 +55,24 @@ Renovar el token en Ajustes desconecta a los dispositivos actuales.
 | GET | `/api/cover/:mangaId` | Imagen de portada |
 | GET | `/api/page/:mangaId/:chapterId/:index` | Imagen de una página (índice basado en 0) |
 | POST | `/api/favorite/:mangaId` | Alterna el favorito y devuelve el estado |
+| PUT | `/api/manga/:mangaId/status` | Cambia el estado de lectura y devuelve el manga |
+
+### Estados de lectura
+
+Cada manga tiene un único `status`: `new`, `pending`, `reading`, `completed`,
+`paused` o `dropped`. Los mangas sin estado se migran a `new`, o a `reading` si
+ya tenían progreso guardado.
+
+```http
+PUT /api/manga/<mangaId>/status
+Content-Type: application/json
+
+{ "status": "completed" }
+```
+
+Un cambio manual del usuario tiene prioridad: leer un manga no vuelve a
+cambiarlo y los escaneos conservan el estado. La única transición automática es
+`new → reading` la primera vez que se guarda progreso.
 
 Las respuestas de manga usan rutas relativas para las portadas:
 
@@ -64,7 +82,8 @@ Las respuestas de manga usan rutas relativas para las portadas:
   "title": "One Piece",
   "coverUrl": "/api/cover/…",
   "chapters": [{ "id": "…", "title": "Capítulo 1", "pageCount": 18 }],
-  "lastRead": null
+  "lastRead": null,
+  "status": "new"
 }
 ```
 
@@ -190,7 +209,8 @@ cabecera `Authorization` o con `?token=` en la URL.
 - No hay HTTPS. Pensado para red local de confianza; el token evita accesos
   casuales, no sustituye TLS en una red pública.
 - La importación, el borrado de mangas y la elección de carpeta se hacen en el
-  PC. La API remota es de lectura y sincronización de progreso/estado.
+  PC. La API remota permite leer, sincronizar progreso, favoritos, estados de
+  lectura y colecciones.
 - No hay paginación ni descarga offline en la API.
 - Las páginas de PDF se generan bajo demanda en el servidor la primera vez.
 - El servidor debe estar encendido para que un cliente remoto vea cambios.

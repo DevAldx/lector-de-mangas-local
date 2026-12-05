@@ -1,15 +1,22 @@
 import type { ReactElement } from 'react'
 import { BookOpen, Heart, MoreHorizontal } from 'lucide-react'
-import type { Manga } from '../../../shared/types'
+import { MANGA_STATUSES, MANGA_STATUS_LABELS } from '../../../shared/api'
+import type { Manga, MangaStatus } from '../../../shared/types'
 import { readingPercent } from '../lib/format'
 
 interface MangaCardProps {
   manga: Manga
   onOpen: (manga: Manga) => void
   onOptions: (manga: Manga) => void
+  onStatusChange: (manga: Manga, status: MangaStatus) => void
 }
 
-export function MangaCard({ manga, onOpen, onOptions }: MangaCardProps): ReactElement {
+export function MangaCard({
+  manga,
+  onOpen,
+  onOptions,
+  onStatusChange
+}: MangaCardProps): ReactElement {
   const percent = readingPercent(manga.lastRead)
   const meta = manga.lastRead ? `${manga.lastRead.chapterTitle} · ${percent}%` : 'Sin leer'
 
@@ -41,6 +48,23 @@ export function MangaCard({ manga, onOpen, onOptions }: MangaCardProps): ReactEl
             <Heart size={13} fill="currentColor" />
           </span>
         ) : null}
+
+        <select
+          className="status-chip"
+          data-status={manga.status}
+          value={manga.status}
+          onChange={(event) => onStatusChange(manga, event.target.value as MangaStatus)}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          aria-label={`Estado de lectura de ${manga.title}`}
+          title="Cambiar estado de lectura"
+        >
+          {MANGA_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {MANGA_STATUS_LABELS[status]}
+            </option>
+          ))}
+        </select>
 
         <button
           className="card-options"

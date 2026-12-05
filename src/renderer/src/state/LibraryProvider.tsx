@@ -13,6 +13,7 @@ import type {
   HistoryEntry,
   ImportReport,
   LibraryState,
+  MangaStatus,
   Settings
 } from '../../../shared/types'
 import { clamp } from '../lib/format'
@@ -31,6 +32,7 @@ interface LibraryContextValue {
   importFolders: () => Promise<ImportReport | null>
   removeManga: (id: string) => Promise<boolean>
   toggleFavorite: (id: string) => Promise<void>
+  setMangaStatus: (id: string, status: MangaStatus) => Promise<void>
   createCollection: (name: string) => Promise<{ ok: boolean; error: string | null }>
   deleteCollection: (id: string) => Promise<boolean>
   setMangaCollections: (mangaId: string, collectionIds: string[]) => Promise<void>
@@ -252,6 +254,34 @@ export function LibraryProvider({ children }: { children: ReactNode }): ReactEle
     [showToast, updateState]
   )
 
+  const setMangaStatus = useCallback(
+    async (id: string, status: MangaStatus): Promise<void> => {
+      const current = stateRef.current
+      const previous = current?.mangas.find((manga) => manga.id === id)?.status
+      if (current) {
+        updateState({
+          ...current,
+          mangas: current.mangas.map((manga) => (manga.id === id ? { ...manga, status } : manga))
+        })
+      }
+      try {
+        updateState(await api.setMangaStatus(id, status))
+      } catch (statusError) {
+        const latest = stateRef.current
+        if (latest && previous) {
+          updateState({
+            ...latest,
+            mangas: latest.mangas.map((manga) =>
+              manga.id === id ? { ...manga, status: previous } : manga
+            )
+          })
+        }
+        showToast(errorMessage(statusError), 'error')
+      }
+    },
+    [showToast, updateState]
+  )
+
   const createCollection = useCallback(
     async (name: string): Promise<{ ok: boolean; error: string | null }> => {
       try {
@@ -316,6 +346,7 @@ export function LibraryProvider({ children }: { children: ReactNode }): ReactEle
       importFolders,
       removeManga,
       toggleFavorite,
+      setMangaStatus,
       createCollection,
       deleteCollection,
       setMangaCollections,
@@ -333,6 +364,7 @@ export function LibraryProvider({ children }: { children: ReactNode }): ReactEle
       importFolders,
       removeManga,
       toggleFavorite,
+      setMangaStatus,
       createCollection,
       deleteCollection,
       setMangaCollections,

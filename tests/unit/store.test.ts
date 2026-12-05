@@ -38,6 +38,7 @@ function manga(id = 'manga-1'): StoredManga {
       }
     ],
     lastRead: null,
+    status: 'new',
     sourceType: 'folder',
     sourcePath: join('origen', 'Manga de prueba')
   }
@@ -95,6 +96,82 @@ describe('LibraryStore', () => {
 
     store.saveProgress('manga-1', 'chapter-2', 0)
     expect(store.getPublicState().history).toHaveLength(2)
+  })
+
+  it('inicia los mangas nuevos como «Nuevo» y pasa a «Leyendo» al leer', async () => {
+    const { store } = await createStore()
+    await store.addMangas([manga()])
+    expect(store.getPublicState().mangas[0].status).toBe('new')
+
+    const update = store.saveProgress('manga-1', 'chapter-1', 0)
+    expect(update.manga.status).toBe('reading')
+    expect(store.getPublicState().mangas[0].status).toBe('reading')
+  })
+
+  it('respeta el estado manual frente a las transiciones automáticas', async () => {
+    const { store, dataDir } = await createStore()
+    await store.addMangas([manga()])
+
+    await store.setMangaStatus('manga-1', 'paused')
+    expect(store.getPublicState().mangas[0].status).toBe('paused')
+
+    // Leer no debe reabrir un manga que el usuario puso en pausa.
+    store.saveProgress('manga-1', 'chapter-1', 0)
+    expect(store.getPublicState().mangas[0].status).toBe('paused')
+
+    await store.setMangaStatus('manga-1', 'completed')
+    store.saveProgress('manga-1', 'chapter-1', 1)
+    expect(store.getPublicState().mangas[0].status).toBe('completed')
+
+    await expect(store.setMangaStatus('manga-1', 'inventado' as never)).rejects.toThrow(/Estado/)
+
+    await store.flush()
+    const reloaded = new LibraryStore(dataDir)
+    await reloaded.load()
+    expect(reloaded.getPublicState().mangas[0].status).toBe('completed')
+  })
+
+  it('migra mangas antiguos sin estado según su progreso', async () => {
+    const { dataDir } = await createStore()
+    const legacy = manga()
+    delete (legacy as { status?: unknown }).status
+    await writeFile(
+      join(dataDir, 'state.json'),
+      JSON.stringify({ version: 1, mangas: [legacy], collections: [], history: [], settings: {} }),
+      'utf8'
+    )
+
+    const store = new LibraryStore(dataDir)
+    await store.load()
+    expect(store.getPublicState().mangas[0].status).toBe('new')
+
+    const other = manga('manga-2')
+    delete (other as { status?: unknown }).status
+    other.lastRead = { chapterId: 'chapter-1', page: 1, updatedAt: 2000 }
+    await writeFile(
+      join(dataDir, 'state.json'),
+      JSON.stringify({ version: 1, mangas: [other], collections: [], history: [], settings: {} }),
+      'utf8'
+    )
+    const second = new LibraryStore(dataDir)
+    await second.load()
+    expect(second.getPublicState().mangas[0].status).toBe('reading')
+  })
+
+  it('conserva el estado al reescanear o actualizar un manga', async () => {
+    const { store } = await createStore()
+    await store.addMangas([manga()])
+    await store.setMangaStatus('manga-1', 'dropped')
+
+    const scanned = manga()
+    scanned.status = 'new'
+    scanned.chapters[0].pages.push({
+      file: join('cache', 'manga-1', 'chapter-1', '003.jpg'),
+      width: 600,
+      height: 900
+    })
+    await store.refreshManga('manga-1', scanned)
+    expect(store.getPublicState().mangas[0].status).toBe('dropped')
   })
 
   it('alterna favoritos y gestiona colecciones', async () => {

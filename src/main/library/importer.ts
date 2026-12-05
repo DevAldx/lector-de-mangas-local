@@ -360,6 +360,7 @@ async function buildFolderManga(
       coverPage: chapters[0].pages[0]?.file ?? null,
       chapters,
       lastRead: null,
+      status: 'new',
       sourceType: 'folder',
       sourcePath: resolve(directory),
       sourceMtime: options.sourceMtime ?? (await stat(directory)).mtimeMs
@@ -396,6 +397,7 @@ async function buildArchiveManga(
       coverPage: pages[0].file,
       chapters: [{ id: chapterId, title: 'Capítulo 1', pages }],
       lastRead: null,
+      status: 'new',
       sourceType: 'archive',
       sourcePath: resolve(archivePath),
       sourceMtime: options.sourceMtime ?? (await stat(archivePath)).mtimeMs
@@ -434,6 +436,7 @@ async function buildPdfManga(
       coverPage: pages[0].file,
       chapters,
       lastRead: null,
+      status: 'new',
       sourceType: 'pdf',
       sourcePath: resolve(pdfPath),
       sourceMtime: options.sourceMtime ?? (await stat(pdfPath)).mtimeMs

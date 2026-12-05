@@ -16,6 +16,34 @@ enum SortBy: String, Codable {
     case title
 }
 
+enum MangaStatus: String, Codable, CaseIterable, Identifiable {
+    case new
+    case pending
+    case reading
+    case completed
+    case paused
+    case dropped
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .new:
+            return "Nuevo"
+        case .pending:
+            return "Pendiente"
+        case .reading:
+            return "Leyendo"
+        case .completed:
+            return "Completado"
+        case .paused:
+            return "En pausa"
+        case .dropped:
+            return "Abandonado"
+        }
+    }
+}
+
 struct ReaderSettings: Codable, Equatable {
     var accent: String
     var readingMode: ReadingMode
@@ -53,10 +81,83 @@ struct Manga: Codable, Identifiable, Hashable {
     let lastRead: LastRead?
     let collectionIds: [String]
     let sourceType: SourceType
+    let status: MangaStatus
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case addedAt
+        case favorite
+        case coverUrl
+        case chapters
+        case lastRead
+        case collectionIds
+        case sourceType
+        case status
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        addedAt = try container.decode(Int64.self, forKey: .addedAt)
+        favorite = try container.decode(Bool.self, forKey: .favorite)
+        coverUrl = try container.decodeIfPresent(String.self, forKey: .coverUrl)
+        chapters = try container.decode([ChapterSummary].self, forKey: .chapters)
+        lastRead = try container.decodeIfPresent(LastRead.self, forKey: .lastRead)
+        collectionIds = try container.decodeIfPresent([String].self, forKey: .collectionIds) ?? []
+        sourceType = try container.decode(SourceType.self, forKey: .sourceType)
+        // Compatibilidad con servidores antiguos sin campo `status`.
+        status = try container.decodeIfPresent(MangaStatus.self, forKey: .status)
+            ?? (lastRead == nil ? .new : .reading)
+    }
+
+    private init(
+        id: String,
+        title: String,
+        addedAt: Int64,
+        favorite: Bool,
+        coverUrl: String?,
+        chapters: [ChapterSummary],
+        lastRead: LastRead?,
+        collectionIds: [String],
+        sourceType: SourceType,
+        status: MangaStatus
+    ) {
+        self.id = id
+        self.title = title
+        self.addedAt = addedAt
+        self.favorite = favorite
+        self.coverUrl = coverUrl
+        self.chapters = chapters
+        self.lastRead = lastRead
+        self.collectionIds = collectionIds
+        self.sourceType = sourceType
+        self.status = status
+    }
+
+    func withStatus(_ status: MangaStatus) -> Manga {
+        Manga(
+            id: id,
+            title: title,
+            addedAt: addedAt,
+            favorite: favorite,
+            coverUrl: coverUrl,
+            chapters: chapters,
+            lastRead: lastRead,
+            collectionIds: collectionIds,
+            sourceType: sourceType,
+            status: status
+        )
+    }
 
     var progress: Double {
         guard let lastRead, lastRead.pageCount > 0 else { return 0 }
         return min(1, max(0, Double(lastRead.page + 1) / Double(lastRead.pageCount)))
+    }
+
+    var progressPercent: Int {
+        Int((progress * 100).rounded())
     }
 
     var currentChapterTitle: String? {

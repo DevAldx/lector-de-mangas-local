@@ -1,4 +1,10 @@
-import type { Collection, HistoryEntry, Settings, SourceType } from '../../shared/types'
+import type {
+  Collection,
+  HistoryEntry,
+  MangaStatus,
+  Settings,
+  SourceType
+} from '../../shared/types'
 
 export interface StoredPage {
   file: string
@@ -31,6 +37,9 @@ export interface StoredManga {
   coverPage: string | null
   chapters: StoredChapter[]
   lastRead: StoredLastRead | null
+  status: MangaStatus
+  /** True cuando el estado lo eligió el usuario y no debe cambiar solo. */
+  statusManual?: boolean
   sourceType: SourceType
   sourcePath: string
   /** Última modificación conocida de la fuente, para detectar capítulos nuevos. */

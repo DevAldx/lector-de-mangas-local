@@ -1,6 +1,7 @@
 export type ReadingMode = 'vertical' | 'horizontal'
 export type SortBy = 'recent' | 'title'
 export type SourceType = 'folder' | 'archive' | 'pdf'
+export type MangaStatus = 'new' | 'pending' | 'reading' | 'completed' | 'paused' | 'dropped'
 
 export interface Settings {
   accent: string
@@ -33,6 +34,7 @@ export interface Manga {
   lastRead: LastRead | null
   collectionIds: string[]
   sourceType: SourceType
+  status: MangaStatus
 }
 
 export interface Collection {

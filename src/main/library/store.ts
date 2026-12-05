@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { extname, join, resolve } from 'node:path'
 import {
   DEFAULT_SETTINGS,
+  isMangaStatus,
   isReadingMode,
   isSortBy,
   normalizeAccent
@@ -15,6 +16,7 @@ import type {
   HistoryEntry,
   LibraryState,
   Manga,
+  MangaStatus,
   ProgressUpdate,
   Settings
 } from '../../shared/types'
@@ -81,6 +83,15 @@ function sanitizeSettings(value: unknown): Settings {
     readingMode: isReadingMode(raw.readingMode) ? raw.readingMode : DEFAULT_SETTINGS.readingMode,
     sortBy: isSortBy(raw.sortBy) ? raw.sortBy : DEFAULT_SETTINGS.sortBy
   }
+}
+
+/**
+ * Estados antiguos sin `status` se migran sin perder información: si ya había
+ * progreso se consideran «Leyendo»; si no, «Nuevo».
+ */
+function sanitizeStatus(value: unknown, hasProgress: boolean): MangaStatus {
+  if (isMangaStatus(value)) return value
+  return hasProgress ? 'reading' : 'new'
 }
 
 function sanitizePage(value: unknown): StoredPage | null {
@@ -158,6 +169,8 @@ function sanitizeManga(value: unknown): StoredManga | null {
     coverPage,
     chapters,
     lastRead: lastRead && chapterIds.has(lastRead.chapterId) ? lastRead : null,
+    status: sanitizeStatus(value.status, lastRead !== null),
+    ...(value.statusManual === true ? { statusManual: true } : {}),
     sourceType,
     sourcePath: asString(value.sourcePath, ''),
     ...(sourceMtime !== undefined ? { sourceMtime } : {})
@@ -372,6 +385,17 @@ export class LibraryStore {
     return this.toPublicManga(manga)
   }
 
+  async setMangaStatus(id: string, status: MangaStatus): Promise<Manga> {
+    if (!isMangaStatus(status)) throw new Error('Estado de lectura no válido.')
+    const manga = this.requireManga(id)
+    manga.status = status
+    // Un cambio explícito del usuario manda sobre las transiciones automáticas.
+    manga.statusManual = true
+    await this.persist()
+    this.emitState()
+    return this.toPublicManga(manga)
+  }
+
   async createCollection(name: string): Promise<Collection> {
     const cleanName = prettyName(name)
     if (!cleanName) throw new Error('El nombre de la colección no puede estar vacío.')
@@ -448,6 +472,10 @@ export class LibraryStore {
           at: current.updatedAt
         }
       return { manga: this.toPublicManga(manga), history, applied: false }
+    }
+
+    if (manga.status === 'new' && manga.statusManual !== true) {
+      manga.status = 'reading'
     }
 
     manga.lastRead = {
@@ -654,7 +682,8 @@ export class LibraryStore {
       collectionIds: this.state.collections
         .filter((collection) => collection.mangaIds.includes(manga.id))
         .map((collection) => collection.id),
-      sourceType: manga.sourceType
+      sourceType: manga.sourceType,
+      status: manga.status
     }
   }
 

@@ -13,8 +13,55 @@ struct SettingsView: View {
     @State private var scanReport: ScanReport?
     @State private var initialized = false
 
+    private let accentPresets = [
+        "#8b7cf6", "#5b9dff", "#2dd4bf", "#4ade80",
+        "#f5b942", "#fb7185", "#f07178", "#d4d4dc"
+    ]
+
     var body: some View {
         Form {
+            Section {
+                Picker("Modo de lectura", selection: readingModeBinding) {
+                    Text("Vertical").tag(ReadingMode.vertical)
+                    Text("Horizontal").tag(ReadingMode.horizontal)
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Lectura")
+            } footer: {
+                Text("El modo se sincroniza con la app del PC y se aplica al abrir un capítulo.")
+            }
+
+            Section {
+                HStack(spacing: 12) {
+                    ForEach(accentPresets, id: \.self) { preset in
+                        Button {
+                            applyAccent(preset)
+                        } label: {
+                            Circle()
+                                .fill(Color(hex: preset) ?? .gray)
+                                .frame(width: 28, height: 28)
+                                .overlay {
+                                    if library.settings.accent.lowercased() == preset.lowercased() {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.black.opacity(0.7))
+                                    }
+                                }
+                                .overlay {
+                                    Circle().stroke(.white.opacity(0.18), lineWidth: 1)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Apariencia")
+            } footer: {
+                Text("El color de acento se comparte con el PC para la interfaz y el progreso de lectura.")
+            }
+
             Section {
                 HStack {
                     Text("Estado")
@@ -167,6 +214,25 @@ struct SettingsView: View {
                 urlText = "http://192.168.1.20:47821"
             }
         }
+    }
+
+    private var readingModeBinding: Binding<ReadingMode> {
+        Binding(
+            get: { library.settings.readingMode },
+            set: { mode in
+                guard mode != library.settings.readingMode else { return }
+                var settings = library.settings
+                settings.readingMode = mode
+                Task { await library.setSettings(settings) }
+            }
+        )
+    }
+
+    private func applyAccent(_ preset: String) {
+        guard preset.lowercased() != library.settings.accent.lowercased() else { return }
+        var settings = library.settings
+        settings.accent = preset
+        Task { await library.setSettings(settings) }
     }
 
     private func connect() async {

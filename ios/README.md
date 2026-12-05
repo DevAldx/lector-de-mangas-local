@@ -34,8 +34,14 @@ firewall, permite la conexión en redes privadas.
 
 ## Qué incluye esta primera versión
 
-- Biblioteca en cuadrícula con portadas, búsqueda, orden y progreso.
-- Detalle del manga con capítulos, favorito y botón para continuar leyendo.
+- Biblioteca en cuadrícula con portadas, búsqueda, orden, favorito visible,
+  estado de lectura y progreso con porcentaje.
+- Menú lateral por gesto desde el borde o botón: Biblioteca, Favoritos,
+  Historial, Colecciones y Ajustes.
+- Detalle del manga con capítulos, estado de lectura, favorito y botón para
+  continuar leyendo.
+- Ajustes por categorías: lectura, apariencia, conexión, servidor, biblioteca y
+  dispositivo.
 - Lector vertical y horizontal con controles para cambiar de página. Todavía
   no hay zoom por pellizco.
 - Guardado de progreso en el servidor con `updatedAt` y `deviceId`.

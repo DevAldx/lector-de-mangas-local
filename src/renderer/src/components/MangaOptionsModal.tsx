@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { Heart, Trash2 } from 'lucide-react'
-import type { Collection, Manga } from '../../../shared/types'
+import { MANGA_STATUSES, MANGA_STATUS_LABELS } from '../../../shared/api'
+import type { Collection, Manga, MangaStatus } from '../../../shared/types'
 import { useLibrary } from '../state/LibraryProvider'
 import { Modal } from './Modal'
 
@@ -17,7 +18,7 @@ export function MangaOptionsModal({
   onClose,
   onRemove
 }: MangaOptionsModalProps): ReactElement {
-  const { toggleFavorite, setMangaCollections } = useLibrary()
+  const { toggleFavorite, setMangaStatus, setMangaCollections } = useLibrary()
 
   return (
     <Modal
@@ -58,6 +59,26 @@ export function MangaOptionsModal({
         <span className="option-label">Favorito</span>
         <span className={`switch ${manga.favorite ? 'on' : ''}`} aria-hidden="true" />
       </button>
+
+      <div className="status-picker">
+        <p className="collection-picker-title">Estado de lectura</p>
+        <div className="status-options" role="radiogroup" aria-label="Estado de lectura">
+          {MANGA_STATUSES.map((status) => (
+            <button
+              key={status}
+              type="button"
+              role="radio"
+              aria-checked={manga.status === status}
+              className={`status-option ${manga.status === status ? 'is-active' : ''}`}
+              data-status={status}
+              onClick={() => void setMangaStatus(manga.id, status as MangaStatus)}
+            >
+              <span className="status-dot" aria-hidden="true" />
+              {MANGA_STATUS_LABELS[status]}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="collection-picker">
         <p className="collection-picker-title">Colecciones</p>

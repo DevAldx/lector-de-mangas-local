@@ -23,7 +23,8 @@ export function LibraryView({
   onOpenManga,
   onOpenOptions
 }: LibraryViewProps): ReactElement {
-  const { state, updateSettings, importArchives, importPdfs, importFolders } = useLibrary()
+  const { state, updateSettings, setMangaStatus, importArchives, importPdfs, importFolders } =
+    useLibrary()
   const { showToast } = useToast()
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<ImportKind | null>(null)
@@ -212,7 +213,13 @@ export function LibraryView({
       {visibleMangas.length > 0 ? (
         <div className="manga-grid">
           {visibleMangas.map((manga) => (
-            <MangaCard key={manga.id} manga={manga} onOpen={onOpenManga} onOptions={onOpenOptions} />
+            <MangaCard
+              key={manga.id}
+              manga={manga}
+              onOpen={onOpenManga}
+              onOptions={onOpenOptions}
+              onStatusChange={(target, status) => void setMangaStatus(target.id, status)}
+            />
           ))}
         </div>
       ) : (

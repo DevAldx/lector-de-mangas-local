@@ -5,6 +5,7 @@ import type {
   LibraryScanReport,
   LibraryState,
   Manga,
+  MangaStatus,
   ProgressUpdate,
   ServerConfigPatch,
   ServerEvent,
@@ -23,6 +24,7 @@ export interface MangaAPI {
   importPaths(paths: string[]): Promise<ImportReport>
   removeManga(id: string): Promise<LibraryState>
   toggleFavorite(id: string): Promise<LibraryState>
+  setMangaStatus(id: string, status: MangaStatus): Promise<LibraryState>
   createCollection(name: string): Promise<LibraryState>
   deleteCollection(id: string): Promise<LibraryState>
   setMangaCollections(mangaId: string, collectionIds: string[]): Promise<LibraryState>
@@ -71,6 +73,35 @@ export const ACCENT_PRESETS = [
   '#d4d4dc'
 ] as const
 
+export const MANGA_STATUSES: readonly MangaStatus[] = [
+  'new',
+  'pending',
+  'reading',
+  'completed',
+  'paused',
+  'dropped'
+]
+
+export const MANGA_STATUS_LABELS: Record<MangaStatus, string> = {
+  new: 'Nuevo',
+  pending: 'Pendiente',
+  reading: 'Leyendo',
+  completed: 'Completado',
+  paused: 'En pausa',
+  dropped: 'Abandonado'
+}
+
+export function isMangaStatus(value: unknown): value is MangaStatus {
+  return (
+    value === 'new' ||
+    value === 'pending' ||
+    value === 'reading' ||
+    value === 'completed' ||
+    value === 'paused' ||
+    value === 'dropped'
+  )
+}
+
 export function isReadingMode(value: unknown): value is Settings['readingMode'] {
   return value === 'vertical' || value === 'horizontal'
 }
@@ -92,6 +123,7 @@ export type {
   LibraryScanReport,
   LibraryState,
   Manga,
+  MangaStatus,
   ProgressUpdate,
   ServerConfigPatch,
   ServerEvent,

@@ -134,6 +134,21 @@ export function registerIpc(
     return store.getPublicState()
   })
 
+  ipcMain.handle('library:set-manga-status', async (_event, rawId: unknown, rawStatus: unknown) => {
+    if (
+      rawStatus !== 'new' &&
+      rawStatus !== 'pending' &&
+      rawStatus !== 'reading' &&
+      rawStatus !== 'completed' &&
+      rawStatus !== 'paused' &&
+      rawStatus !== 'dropped'
+    ) {
+      throw new Error('Estado de lectura no válido.')
+    }
+    await store.setMangaStatus(requireString(rawId, 'Manga'), rawStatus)
+    return store.getPublicState()
+  })
+
   ipcMain.handle('library:create-collection', async (_event, rawName: unknown) => {
     await store.createCollection(requireString(rawName, 'Nombre de colección'))
     return store.getPublicState()

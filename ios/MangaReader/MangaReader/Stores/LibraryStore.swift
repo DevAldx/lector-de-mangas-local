@@ -111,6 +111,30 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func setStatus(mangaId: String, status: MangaStatus) async {
+        guard let client else { return }
+        let previous = manga(withID: mangaId)?.status
+        if var current = state, let index = current.mangas.firstIndex(where: { $0.id == mangaId }) {
+            current.mangas[index] = current.mangas[index].withStatus(status)
+            state = current
+        }
+        do {
+            let updated = try await client.setStatus(mangaId: mangaId, status: status)
+            if var current = state, let index = current.mangas.firstIndex(where: { $0.id == mangaId }) {
+                current.mangas[index] = updated
+                state = current
+            }
+        } catch {
+            if let previous,
+               var current = state,
+               let index = current.mangas.firstIndex(where: { $0.id == mangaId }) {
+                current.mangas[index] = current.mangas[index].withStatus(previous)
+                state = current
+            }
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func setSettings(_ settings: ReaderSettings) async {
         guard let client else { return }
         do {
