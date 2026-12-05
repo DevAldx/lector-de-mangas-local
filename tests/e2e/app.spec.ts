@@ -82,6 +82,13 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   await page.locator('.manga-cover img').first().waitFor({ state: 'visible' })
   await page.screenshot({ path: testInfo.outputPath('01-biblioteca.png') })
 
+  const statusChip = (title: string) =>
+    page.locator('.manga-card').filter({ hasText: title }).locator('.status-chip')
+
+  await expect(statusChip('Manga de prueba')).toHaveValue('new')
+  await expect(statusChip('Tomo único')).toHaveValue('new')
+  await expect(statusChip('PDF de prueba')).toHaveValue('new')
+
   const layout = await page.evaluate(() => {
     const sidebar = document.querySelector('.sidebar')?.getBoundingClientRect()
     const main = document.querySelector('.main')?.getBoundingClientRect()
@@ -112,6 +119,25 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
     .poll(() => page.evaluate(() => window.mangaAPI.getState().then((state) => state.settings.sortBy)))
     .toBe('title')
 
+  // --- Estado manual: se guarda y no lo pisa la lectura ---
+  await statusChip('Tomo único').selectOption('completed')
+  await expect(statusChip('Tomo único')).toHaveValue('completed')
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.mangaAPI
+          .getState()
+          .then((state) => state.mangas.find((manga) => manga.title === 'Tomo único')?.status)
+      )
+    )
+    .toBe('completed')
+
+  await page.locator('.manga-card').filter({ hasText: 'Tomo único' }).click()
+  await expect(page.locator('.reader')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.reader')).toHaveCount(0)
+  await expect(statusChip('Tomo único')).toHaveValue('completed')
+
   // --- Lector vertical y memoria de página ---
   await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
   await expect(page.locator('.reader')).toBeVisible()
@@ -125,6 +151,7 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   await page.keyboard.press('Escape')
   await expect(page.locator('.reader')).toHaveCount(0)
   await expect(page.locator('.manga-card').filter({ hasText: 'Manga de prueba' })).toContainText('100%')
+  await expect(statusChip('Manga de prueba')).toHaveValue('reading')
 
   await page.locator('.manga-card').filter({ hasText: 'Manga de prueba' }).click()
   await expect(page.locator('.page-counter')).toHaveText('2 / 2')
@@ -184,9 +211,15 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
 
   // --- Favoritos ---
   await openMangaOptions('Manga de prueba')
+  await page.locator('.status-option[data-status="paused"]').click()
+  await expect(page.locator('.status-option[data-status="paused"]')).toHaveAttribute(
+    'aria-checked',
+    'true'
+  )
   await page.locator('.option-row-button').click({ force: true })
   await expect(page.locator('.switch')).toHaveClass(/on/)
   await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Cerrar' }).click()
+  await expect(statusChip('Manga de prueba')).toHaveValue('paused')
 
   await page.getByRole('button', { name: /Favoritos/ }).click()
   await expect(page.getByRole('heading', { name: 'Favoritos', exact: true })).toBeVisible()
@@ -240,7 +273,7 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
   // --- Historial ---
   await page.getByRole('button', { name: /Historial/ }).click()
   await expect(page.getByRole('heading', { name: 'Historial', exact: true })).toBeVisible()
-  await expect(page.locator('.history-row')).toHaveCount(2)
+  await expect(page.locator('.history-row')).toHaveCount(3)
   await expect(page.locator('.history-row').first()).toContainText('Capítulo 02')
   await page.screenshot({ path: testInfo.outputPath('06-historial.png') })
 
