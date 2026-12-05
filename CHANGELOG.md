@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Añadido
 
 - Estados de lectura únicos por manga (Nuevo, Pendiente, Leyendo, Completado, En pausa y Abandonado) con etiqueta sobre la portada y cambio inmediato desde la tarjeta o el menú de opciones.
