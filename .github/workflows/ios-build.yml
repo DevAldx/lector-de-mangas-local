@@ -1,0 +1,94 @@
+name: Compilar cliente iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'ci/**'
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Mostrar versión de Xcode
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Listar esquemas del proyecto
+        run: |
+          xcodebuild -list -project ios/MangaReader/MangaReader.xcodeproj
+
+      - name: Compilar para simulador sin firma
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/MangaReader/MangaReader.xcodeproj \
+            -scheme MangaReader \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Anotar errores de compilación
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          log = pathlib.Path('xcodebuild.log')
+          if not log.exists():
+              print('::error::xcodebuild no generó registro de compilación')
+              raise SystemExit(0)
+
+          lines = log.read_text(errors='replace').splitlines()
+          errors = [line.strip() for line in lines if re.search(r': error: ', line)]
+          if not errors:
+              errors = [line.strip() for line in lines if 'error:' in line.lower()]
+
+          for line in errors[:40]:
+              safe = line.replace('%', '%25').replace('\r', '').replace('\n', ' ')
+              print(f'::error::{safe}')
+
+          print(f'Líneas con error: {len(errors)}')
+          PY
+
+      - name: Resumen de compilación
+        if: always()
+        run: |
+          echo "### Resultado de la compilación iOS" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f xcodebuild.log ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -E "(error|warning): " xcodebuild.log | head -25 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Guardar registro de compilación
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
