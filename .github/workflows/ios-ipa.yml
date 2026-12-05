@@ -1,0 +1,107 @@
+name: Generar IPA sin firmar
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/ios-ipa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Mostrar versión de Xcode
+        run: xcodebuild -version
+
+      - name: Compilar para dispositivo sin firma
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/MangaReader/MangaReader.xcodeproj \
+            -scheme MangaReader \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            EXPANDED_CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee ipa-xcodebuild.log
+
+      - name: Empaquetar IPA
+        run: |
+          set -euo pipefail
+          APP=build/DerivedData/Build/Products/Release-iphoneos/MangaReader.app
+          test -d "$APP"
+
+          rm -rf Payload MangaReader-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry MangaReader-unsigned.ipa Payload
+
+          echo "--- binario ---"
+          lipo -info Payload/MangaReader.app/MangaReader
+          echo "--- identificador ---"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/MangaReader.app/Info.plist
+          echo "--- versión ---"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/MangaReader.app/Info.plist
+          echo "--- tamaño y hash ---"
+          ls -lh MangaReader-unsigned.ipa
+          shasum -a 256 MangaReader-unsigned.ipa
+
+          echo "::notice::IPA sin firmar generado. Fírmalo con tu Apple ID en Sideloadly para instalarlo en el iPhone."
+
+      - name: Anotar errores de compilación
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          log = pathlib.Path('ipa-xcodebuild.log')
+          if not log.exists():
+              print('::error::xcodebuild no generó registro de compilación')
+              raise SystemExit(0)
+
+          lines = log.read_text(errors='replace').splitlines()
+          errors = [line.strip() for line in lines if re.search(r': error: ', line)]
+          if not errors:
+              errors = [line.strip() for line in lines if 'error:' in line.lower()]
+
+          for line in errors[:40]:
+              safe = line.replace('%', '%25').replace('\r', '').replace('\n', ' ')
+              print(f'::error::{safe}')
+
+          print(f'Líneas con error: {len(errors)}')
+          PY
+
+      - name: Guardar IPA sin firmar
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MangaReader-unsigned-ipa
+          path: MangaReader-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Guardar registro de compilación
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-xcodebuild-log
+          path: ipa-xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
