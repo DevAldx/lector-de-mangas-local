@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### Añadido
 
 - Modo segundo plano: cerrar la ventana deja la app en la bandeja del sistema con el servidor encendido, avisando la primera vez. El menú de la bandeja permite volver a abrir la ventana, iniciar o detener el servidor y salir del todo.
