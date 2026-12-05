@@ -1,16 +1,7 @@
 import { net, protocol } from 'electron'
-import { stat } from 'node:fs/promises'
-import { extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { ensurePdfPage } from './library/pdf'
+import { ensurePageReady, mimeTypeFor } from './library/media'
 import type { LibraryStore, PageSource } from './library/store'
-
-const MIME_TYPES: Record<string, string> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp'
-}
 
 function notFound(): Response {
   return new Response('No encontrado', {
@@ -31,13 +22,6 @@ export function registerMediaScheme(): void {
       }
     }
   ])
-}
-
-async function ensurePageReady(source: PageSource): Promise<void> {
-  if (!source.pdfPath || !source.pdfPage) return
-  const info = await stat(source.file).catch(() => null)
-  if (info && info.isFile() && info.size > 0) return
-  await ensurePdfPage(source.pdfPath, source.pdfPage, source.file)
 }
 
 export function handleMediaProtocol(store: LibraryStore): void {
@@ -74,10 +58,7 @@ export function handleMediaProtocol(store: LibraryStore): void {
       if (!response.ok) return notFound()
 
       const headers = new Headers(response.headers)
-      headers.set(
-        'content-type',
-        MIME_TYPES[extname(source.file).toLowerCase()] ?? 'application/octet-stream'
-      )
+      headers.set('content-type', mimeTypeFor(source.file))
       headers.set('cache-control', 'public, max-age=31536000, immutable')
       return new Response(response.body, { status: 200, headers })
     } catch (error) {

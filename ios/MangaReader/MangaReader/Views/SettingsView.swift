@@ -1,0 +1,216 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var urlText = ""
+    @State private var token = ""
+    @State private var deviceId = UUID().uuidString
+    @State private var showToken = false
+    @State private var isWorking = false
+    @State private var errorMessage: String?
+    @State private var scanReport: ScanReport?
+    @State private var initialized = false
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("Estado")
+                    Spacer()
+                    ConnectionPill(status: library.status)
+                }
+
+                if let details = library.serverDetails {
+                    HStack {
+                        Text("Servidor")
+                        Spacer()
+                        Text("\(details.name) \(details.version)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Conexión")
+            } footer: {
+                Text("La dirección y el token aparecen en la app del PC: Ajustes → Servidor local.")
+            }
+
+            Section("Servidor") {
+                TextField("http://192.168.1.20:47821", text: $urlText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+
+                HStack(spacing: 8) {
+                    Group {
+                        if showToken {
+                            TextField("Token", text: $token)
+                        } else {
+                            SecureField("Token", text: $token)
+                        }
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                    Button {
+                        showToken.toggle()
+                    } label: {
+                        Image(systemName: showToken ? "eye.slash" : "eye")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    Task { await connect() }
+                } label: {
+                    HStack {
+                        if isWorking {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text(library.status.isConnected ? "Volver a conectar" : "Conectar")
+                            .fontWeight(.semibold)
+                        Spacer()
+                    }
+                }
+                .disabled(isWorking || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if library.configuration != nil {
+                    Button("Desconectar", role: .destructive) {
+                        library.disconnect()
+                    }
+                }
+            }
+
+            if let errorMessage {
+                Section {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            if library.status.isConnected {
+                Section {
+                    Button {
+                        Task { await scanLibrary() }
+                    } label: {
+                        HStack {
+                            Label("Escanear biblioteca en el PC", systemImage: "arrow.triangle.2.circlepath")
+                            Spacer()
+                            if isWorking {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                    }
+                    .disabled(isWorking)
+
+                    if let scanReport {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(scanReport.imported) nuevos · \(scanReport.updated) actualizados · \(scanReport.skipped) sin cambios")
+                                .font(.footnote)
+                            ForEach(scanReport.errors, id: \.self) { error in
+                                Text(error)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Biblioteca")
+                } footer: {
+                    Text("El escaneo se ejecuta en el PC y actualiza los capítulos nuevos sin perder el progreso.")
+                }
+            }
+
+            Section {
+                Text(deviceId)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            } header: {
+                Text("Este dispositivo")
+            } footer: {
+                Text("El identificador se guarda en el iPhone y viaja con el progreso para saber qué dispositivo leyó cada capítulo.")
+            }
+
+            Section {
+                Button("Olvidar servidor", role: .destructive) {
+                    library.disconnect(clearConfiguration: true)
+                    urlText = "http://192.168.1.20:47821"
+                    token = ""
+                    deviceId = UUID().uuidString
+                    scanReport = nil
+                    errorMessage = nil
+                }
+            }
+        }
+        .navigationTitle("Servidor")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Cerrar") {
+                    dismiss()
+                }
+            }
+        }
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            if let configuration = library.configuration {
+                urlText = configuration.baseURL
+                token = configuration.token
+                deviceId = configuration.deviceId
+            } else {
+                urlText = "http://192.168.1.20:47821"
+            }
+        }
+    }
+
+    private func connect() async {
+        errorMessage = nil
+        scanReport = nil
+
+        guard let normalized = ServerConfiguration.normalize(urlText) else {
+            errorMessage = ServerAPIError.invalidConfiguration.localizedDescription
+            return
+        }
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanToken.isEmpty else {
+            errorMessage = "Escribe el token que aparece en el PC."
+            return
+        }
+
+        let configuration = ServerConfiguration(
+            baseURL: normalized.absoluteString,
+            token: cleanToken,
+            deviceId: deviceId
+        )
+
+        isWorking = true
+        await library.connect(to: configuration)
+        isWorking = false
+
+        if case let .error(message) = library.status {
+            errorMessage = message
+        } else if library.status.isConnected {
+            urlText = configuration.baseURL
+            token = configuration.token
+            deviceId = configuration.deviceId
+            errorMessage = nil
+        }
+    }
+
+    private func scanLibrary() async {
+        isWorking = true
+        errorMessage = nil
+        do {
+            scanReport = try await library.scan()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isWorking = false
+    }
+}

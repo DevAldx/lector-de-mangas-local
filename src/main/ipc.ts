@@ -1,9 +1,15 @@
 import { app, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ImportReport, Settings, WindowState } from '../shared/types'
+import type {
+  ImportReport,
+  ServerConfigPatch,
+  Settings,
+  WindowState
+} from '../shared/types'
 import { importPaths } from './library/importer'
 import { LibraryStore } from './library/store'
+import type { LibraryServer } from './server'
 import {
   checkForUpdates,
   downloadUpdate,
@@ -52,7 +58,11 @@ export function sendWindowState(win: BrowserWindow): void {
   win.webContents.send('window:state', state)
 }
 
-export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow | null): void {
+export function registerIpc(
+  store: LibraryStore,
+  getWindow: () => BrowserWindow | null,
+  server: LibraryServer
+): void {
   const showOpenDialog = async (options: OpenDialogOptions) => {
     const win = getWindow()
     return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options)
@@ -150,7 +160,9 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
       const mangaId = requireString(rawMangaId, 'Manga')
       const chapterId = requireString(rawChapterId, 'Capítulo')
       const page = Math.round(requireNumber(rawPage, 'Página'))
-      return store.saveProgress(mangaId, chapterId, page)
+      return store.saveProgress(mangaId, chapterId, page, {
+        deviceId: server.getConfig().deviceId
+      })
     }
   )
 
@@ -167,6 +179,41 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
     }
     return store.updateSettings(rawPatch as Partial<Settings>)
   })
+
+  ipcMain.handle('server:get-state', () => server.getState())
+
+  ipcMain.handle('server:start', () => server.start())
+
+  ipcMain.handle('server:stop', () => server.stop())
+
+  ipcMain.handle('server:update-config', async (_event, rawPatch: unknown) => {
+    if (typeof rawPatch !== 'object' || rawPatch === null || Array.isArray(rawPatch)) {
+      throw new Error('Configuración del servidor no válida.')
+    }
+    return server.updateConfig(rawPatch as ServerConfigPatch)
+  })
+
+  ipcMain.handle('server:rotate-token', () => server.rotateToken())
+
+  ipcMain.handle('server:choose-library-root', async () => {
+    const result = await showOpenDialog({
+      title: 'Elegir carpeta de mangas',
+      buttonLabel: 'Usar esta carpeta',
+      properties: ['openDirectory']
+    })
+    const root = result.filePaths[0]
+    if (result.canceled || !root) return null
+    const state = await server.setLibraryRoot(root)
+    const report = await server.rescan()
+    if (report.errors.length > 0) {
+      console.error('Errores al escanear la biblioteca:', report.errors)
+    }
+    return state
+  })
+
+  ipcMain.handle('server:clear-library-root', () => server.setLibraryRoot(null))
+
+  ipcMain.handle('server:rescan', () => server.rescan())
 
   ipcMain.handle('updater:get-state', () => getUpdateState())
 

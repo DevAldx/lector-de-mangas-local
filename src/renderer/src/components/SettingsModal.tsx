@@ -1,19 +1,29 @@
-import type { ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
+  FolderOpen,
   GalleryHorizontal,
+  KeyRound,
+  Power,
   RefreshCw,
   RotateCcw,
   Rows3,
+  ScanLine,
+  Server,
   Sparkles
 } from 'lucide-react'
 import { ACCENT_PRESETS } from '../../../shared/api'
 import type { UpdateState } from '../../../shared/types'
 import { useLibrary } from '../state/LibraryProvider'
+import { useServer } from '../state/ServerProvider'
+import { useToast } from '../state/ToastProvider'
 import { useUpdates } from '../state/UpdateProvider'
 import { Modal } from './Modal'
 
@@ -56,7 +66,19 @@ function UpdateIcon({ status }: { status: UpdateState['status'] }): ReactElement
 
 export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
   const { state, updateSettings } = useLibrary()
+  const server = useServer()
+  const { showToast } = useToast()
   const { info, update, check, download, install, openReleases } = useUpdates()
+  const [portDraft, setPortDraft] = useState('')
+  const [showToken, setShowToken] = useState(false)
+
+  const serverState = server.state
+  const serverRunning = serverState?.status === 'running'
+
+  useEffect(() => {
+    if (serverState) setPortDraft(String(serverState.port))
+  }, [serverState?.port])
+
   if (!state) return <></>
 
   const { settings } = state
@@ -64,6 +86,23 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
   const version = update?.currentVersion ?? info?.version ?? null
   const busy = status === 'checking' || status === 'downloading'
   const canCheck = status === 'idle' || status === 'not-available' || status === 'error'
+
+  const applyPort = (): void => {
+    const nextPort = Number(portDraft)
+    if (!Number.isInteger(nextPort) || nextPort < 1024 || nextPort > 65535) {
+      showToast('El puerto debe estar entre 1024 y 65535.', 'error')
+      return
+    }
+    void server.update({ port: nextPort })
+  }
+
+  const copyToken = (): void => {
+    if (!serverState) return
+    void navigator.clipboard
+      .writeText(serverState.token)
+      .then(() => showToast('Token copiado.', 'success'))
+      .catch(() => showToast('No se pudo copiar el token.', 'error'))
+  }
 
   return (
     <Modal
@@ -128,6 +167,149 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
           El modo manga muestra la página actual a la derecha y la siguiente a la izquierda, y avanza
           de derecha a izquierda como un tomo físico.
         </p>
+      </section>
+
+      <section className="settings-section">
+        <div className="server-heading">
+          <div>
+            <h3 className="settings-title">
+              <Server size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+              Servidor local
+            </h3>
+            <p className="settings-hint">
+              Comparte esta misma biblioteca con la app del iPhone en tu red local. La lectura en el
+              PC funciona igual aunque el servidor esté apagado.
+            </p>
+          </div>
+          <span className={`server-chip ${serverRunning ? 'is-online' : ''}`}>
+            {serverRunning ? 'Activo' : serverState?.status === 'error' ? 'Error' : 'Apagado'}
+          </span>
+        </div>
+
+        {serverState?.error ? (
+          <div className="update-status is-error" role="status">
+            <AlertCircle size={15} />
+            <span>{serverState.error}</span>
+          </div>
+        ) : null}
+
+        <div className="server-row">
+          <button
+            className={`button ${serverRunning ? 'button-secondary' : 'button-primary'}`}
+            onClick={() => void (serverRunning ? server.stop() : server.start())}
+            disabled={server.loading}
+          >
+            <Power size={14} />
+            {serverRunning ? 'Detener servidor' : 'Iniciar servidor'}
+          </button>
+
+          <label className="server-port">
+            Puerto
+            <input
+              className="server-port-input"
+              value={portDraft}
+              inputMode="numeric"
+              onChange={(event) => setPortDraft(event.target.value.replace(/[^0-9]/g, ''))}
+              onBlur={applyPort}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') applyPort()
+              }}
+              aria-label="Puerto del servidor"
+            />
+          </label>
+        </div>
+
+        {serverRunning && serverState ? (
+          <div className="server-urls">
+            {serverState.urls.map((url) => (
+              <code key={url} className="server-url">
+                {url}
+              </code>
+            ))}
+            <span className="settings-hint" style={{ margin: 0 }}>
+              {serverState.clients} dispositivo(s) conectado(s)
+            </span>
+          </div>
+        ) : null}
+
+        <div className="server-token">
+          <div className="server-token-label">
+            <KeyRound size={13} />
+            Token de acceso
+          </div>
+          <div className="server-token-row">
+            <code className="server-token-value">
+              {showToken ? serverState?.token ?? '' : '•'.repeat(24)}
+            </code>
+            <button
+              className="icon-button"
+              onClick={() => setShowToken((value) => !value)}
+              title={showToken ? 'Ocultar token' : 'Mostrar token'}
+              aria-label={showToken ? 'Ocultar token' : 'Mostrar token'}
+            >
+              {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+            <button
+              className="icon-button"
+              onClick={copyToken}
+              title="Copiar token"
+              aria-label="Copiar token"
+            >
+              <Copy size={14} />
+            </button>
+            <button
+              className="button button-secondary button-small"
+              onClick={() => void server.rotateToken()}
+            >
+              Renovar
+            </button>
+          </div>
+          <p className="settings-hint" style={{ margin: '8px 0 0' }}>
+            La app del iPhone debe incluir este token en cada petición. Renovarlo desconecta a los
+            dispositivos actuales.
+          </p>
+        </div>
+
+        <div className="server-library">
+          <div className="server-token-label">
+            <FolderOpen size={13} />
+            Carpeta de mangas
+          </div>
+          <code className="server-root">{serverState?.libraryRoot ?? 'Sin carpeta configurada'}</code>
+          <div className="server-row">
+            <button
+              className="button button-secondary button-small"
+              onClick={() => void server.chooseLibraryRoot()}
+            >
+              <FolderOpen size={14} />
+              Elegir carpeta
+            </button>
+            <button
+              className="button button-secondary button-small"
+              onClick={() => void server.rescan()}
+              disabled={!serverState?.libraryRoot}
+            >
+              <ScanLine size={14} />
+              Escanear
+            </button>
+            {serverState?.libraryRoot ? (
+              <button
+                className="button button-secondary button-small"
+                onClick={() => void server.clearLibraryRoot()}
+              >
+                Quitar
+              </button>
+            ) : null}
+          </div>
+          <label className="server-toggle">
+            <input
+              type="checkbox"
+              checked={serverState?.autoScan ?? false}
+              onChange={(event) => void server.update({ autoScan: event.target.checked })}
+            />
+            <span>Vigilar la carpeta y añadir mangas nuevos automáticamente</span>
+          </label>
+        </div>
       </section>
 
       <section className="settings-section">

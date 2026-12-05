@@ -12,7 +12,8 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 - **Búsqueda y orden** por nombre o última lectura.
 - **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
 - **Actualizaciones desde GitHub** con aviso de versión nueva, descarga e instalación desde la propia app.
-- **Local por defecto**: no hay cuentas ni servidores. Los ajustes y el progreso se guardan en el equipo y la app solo se conecta a GitHub si buscas una actualización.
+- **Servidor local opcional** HTTP + WebSocket para compartir la misma biblioteca y el progreso con la futura app del iPhone en la red local. Se activa desde Ajustes y no afecta a la lectura local cuando está apagado.
+- **Local por defecto**: no hay cuentas ni servicios externos. Los ajustes y el progreso se guardan en el equipo y la app solo se conecta a GitHub si buscas una actualización o a tu red si activas el servidor local.
 
 Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Los PDF se importan al instante: sus páginas se convierten a imágenes en la caché local a medida que se van leyendo.
 
@@ -43,6 +44,24 @@ En PowerShell este proyecto usa `npm.cmd` para evitar las restricciones de ejecu
 | `npm.cmd run check-version` | Comprueba que la etiqueta actual coincide con `package.json`. |
 
 La prueba E2E usa la compilación existente en `out/`, así que conviene ejecutar `npm.cmd run build` antes.
+
+## Servidor local
+
+En **Ajustes → Servidor local** puedes iniciar un servidor HTTP + WebSocket que sirve la misma biblioteca del lector. Está pensado para que una app nativa en el iPhone lea los mismos mangas y sincronice el progreso en tiempo real.
+
+- Escucha en la red local en el puerto configurado (por defecto `47821`).
+- Requiere un token que se muestra, copia y renueva desde Ajustes.
+- Permite elegir una carpeta raíz con varios mangas, escanearla y vigilarla para detectar mangas y capítulos nuevos sin perder el progreso.
+- El servidor es la fuente de verdad del progreso: cada escritura puede llevar `updatedAt` y `deviceId`, y las escrituras antiguas se ignoran.
+- Si el servidor está apagado, el lector de PC sigue funcionando con normalidad.
+
+El contrato completo de endpoints, autenticación, WebSocket y sincronización está en [`docs/server-api.md`](docs/server-api.md).
+
+## Cliente para iPhone
+
+El cliente nativo SwiftUI está en [`ios/`](ios/README.md). Se abre con `ios/MangaReader/MangaReader.xcodeproj` en un Mac con Xcode y se conecta al servidor local usando la URL de la red y el token que muestra la app del PC.
+
+Incluye biblioteca, búsqueda, detalle de manga, lector vertical/horizontal, favoritos, progreso por WebSocket y escaneo remoto. Es la primera versión del cliente; requiere compilarlo y probarlo en un Mac y en un iPhone real.
 
 ### Instalación en Windows
 
@@ -103,6 +122,7 @@ Los datos se guardan en el directorio `userData` de Electron (normalmente `%APPD
 Manga Reader/
 └── library/
     ├── state.json   # biblioteca, progreso, colecciones y ajustes
+    ├── server.json  # configuración del servidor local (opcional)
     └── cache/       # páginas extraídas de CBZ/ZIP o generadas desde PDF
 ```
 
@@ -132,9 +152,11 @@ src/
 │   ├── ipc.ts             # Canales IPC tipados
 │   ├── updater.ts         # Actualizaciones desde GitHub Releases
 │   ├── protocol.ts        # Esquema seguro mreader:// para imágenes
+│   ├── server/            # Servidor HTTP + WebSocket y su configuración
 │   └── library/
-│       ├── store.ts       # Persistencia atómica y modelo de biblioteca
+│       ├── store.ts       # Persistencia atómica, eventos y arbitraje de progreso
 │       ├── importer.ts    # Detección de capítulos y extracción CBZ/ZIP o PDF
+│       ├── media.ts       # Tipos MIME y envío de imágenes reutilizable
 │       ├── pdf.ts         # Renderizado de páginas PDF a imágenes JPEG
 │       └── types.ts       # Modelos internos con rutas y dimensiones
 ├── preload/               # Puente contextBridge con API tipada
@@ -142,7 +164,7 @@ src/
 │   ├── src/
 │   │   ├── components/    # Barras, tarjetas, modales y menús
 │   │   ├── screens/       # Biblioteca, historial y lector
-│   │   ├── state/         # Biblioteca, avisos y actualizaciones
+│   │   ├── state/         # Biblioteca, servidor, avisos y actualizaciones
 │   │   ├── styles/        # Sistema visual y estilos del lector
 │   │   └── lib/           # Colores, formato y errores
 │   └── index.html
@@ -158,11 +180,12 @@ Decisiones principales:
 - **Caché de archivos comprimidos** con nombres de página generados para evitar rutas maliciosas dentro de un ZIP.
 - **PDF bajo demanda**: `pdfjs-dist` y `@napi-rs/canvas` renderizan cada página solo cuando se solicita, con un límite de trabajos simultáneos y una caché de documentos abiertos. El lector sigue usando imágenes y el mismo esquema seguro `mreader://`, y la importación de PDF grandes deja de bloquearse.
 - **Actualizaciones con electron-updater**: `electron-builder` genera `app-update.yml` y `latest.yml` a partir de la configuración `publish`, y la app compara su versión con el último release de GitHub.
-- **Dependencias de ejecución acotadas**: `adm-zip`, `image-size`, `pdfjs-dist`, `@napi-rs/canvas`, `electron-updater`, `lucide-react`, React y ReactDOM.
+- **Servidor sobre el mismo store**: `node:http` + `ws` añaden red sin duplicar la biblioteca; el servidor y el renderer leen y escriben el mismo `LibraryStore`, con arbitraje por `updatedAt` y `deviceId` y eventos en tiempo real.
+- **Dependencias de ejecución acotadas**: `adm-zip`, `image-size`, `pdfjs-dist`, `@napi-rs/canvas`, `electron-updater`, `lucide-react`, React, ReactDOM, `ws` y `chokidar`.
 
 ## Pruebas
 
-- `tests/unit`: utilidades de texto, persistencia, colecciones, progreso e importación de carpetas, CBZ y PDF.
-- `tests/e2e`: flujo completo con una instancia real de Electron: importación de carpetas, CBZ y PDF, biblioteca, búsqueda, orden, lector vertical y manga (doble página de derecha a izquierda con giro 3D), zoom, pantalla completa, memoria de página, favoritos, colecciones, ajustes, historial, persistencia tras reiniciar y borrado.
+- `tests/unit`: utilidades de texto, persistencia, colecciones, progreso, importación de carpetas, CBZ y PDF, y servidor HTTP/WebSocket (autenticación, portadas, arbitraje de progreso y eventos).
+- `tests/e2e`: flujo completo con una instancia real de Electron: importación de carpetas, CBZ y PDF, biblioteca, búsqueda, orden, lector vertical y manga (doble página de derecha a izquierda con giro 3D), zoom, pantalla completa, memoria de página, favoritos, colecciones, ajustes, historial, persistencia tras reiniciar, borrado y arranque del servidor local con token.
 
 Las capturas de la prueba E2E se guardan en `test-results/` y sirven como comprobación visual de cada pantalla.

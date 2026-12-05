@@ -22,12 +22,14 @@
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
     "adm-zip": "^0.6.1",
+    "chokidar": "^6.0.0",
     "electron-updater": "^6.8.11",
     "image-size": "^2.3.0",
     "lucide-react": "^1.87.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
@@ -35,6 +37,7 @@
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",

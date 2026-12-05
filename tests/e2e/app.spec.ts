@@ -311,3 +311,46 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
 
   expect(runtimeErrors).toEqual([])
 })
+
+test('el servidor embebido sirve la biblioteca con token', async () => {
+  test.setTimeout(120_000)
+  if (app) await app.close().catch(() => undefined)
+  await launch()
+
+  const port = 40000 + Math.floor(Math.random() * 20000)
+  const started = await page.evaluate(async (chosenPort) => {
+    await window.mangaAPI.updateServerConfig({ port: chosenPort })
+    return window.mangaAPI.startServer()
+  }, port)
+
+  expect(started.status).toBe('running')
+  expect(started.urls.length).toBeGreaterThan(0)
+
+  try {
+    const health = await fetch(`http://127.0.0.1:${port}/api/health`)
+    expect(health.status).toBe(200)
+
+    const denied = await fetch(`http://127.0.0.1:${port}/api/state`)
+    expect(denied.status).toBe(401)
+
+    const authorized = await fetch(`http://127.0.0.1:${port}/api/state`, {
+      headers: { authorization: `Bearer ${started.token}` }
+    })
+    expect(authorized.status).toBe(200)
+    const library = (await authorized.json()) as {
+      mangas: Array<{ id: string; coverUrl: string | null }>
+    }
+    expect(library.mangas.length).toBeGreaterThan(0)
+
+    const cover = library.mangas.find((manga) => manga.coverUrl)?.coverUrl
+    expect(cover).toBeTruthy()
+    const image = await fetch(
+      `http://127.0.0.1:${port}${cover}?token=${encodeURIComponent(started.token)}`
+    )
+    expect(image.status).toBe(200)
+    expect(image.headers.get('content-type')).toMatch(/^image\//)
+  } finally {
+    const stopped = await page.evaluate(() => window.mangaAPI.stopServer())
+    expect(stopped.status).toBe('stopped')
+  }
+})

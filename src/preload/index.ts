@@ -39,6 +39,32 @@ const api: MangaAPI = {
       callback(state)
     ipcRenderer.on('updater:state', listener)
     return () => ipcRenderer.removeListener('updater:state', listener)
+  },
+  getServerState: () => ipcRenderer.invoke('server:get-state'),
+  startServer: () => ipcRenderer.invoke('server:start'),
+  stopServer: () => ipcRenderer.invoke('server:stop'),
+  updateServerConfig: (patch) => ipcRenderer.invoke('server:update-config', patch),
+  rotateServerToken: () => ipcRenderer.invoke('server:rotate-token'),
+  chooseServerLibraryRoot: () => ipcRenderer.invoke('server:choose-library-root'),
+  clearServerLibraryRoot: () => ipcRenderer.invoke('server:clear-library-root'),
+  rescanServerLibrary: () => ipcRenderer.invoke('server:rescan'),
+  onServerState: (callback) => {
+    const listener = (_event: IpcRendererEvent, state: Parameters<typeof callback>[0]) =>
+      callback(state)
+    ipcRenderer.on('server:state', listener)
+    return () => ipcRenderer.removeListener('server:state', listener)
+  },
+  onLibraryChanged: (callback) => {
+    const listener = (_event: IpcRendererEvent, state: Parameters<typeof callback>[0]) =>
+      callback(state)
+    ipcRenderer.on('library:changed', listener)
+    return () => ipcRenderer.removeListener('library:changed', listener)
+  },
+  onProgress: (callback) => {
+    const listener = (_event: IpcRendererEvent, update: Parameters<typeof callback>[0]) =>
+      callback(update)
+    ipcRenderer.on('library:progress', listener)
+    return () => ipcRenderer.removeListener('library:progress', listener)
   }
 }
 

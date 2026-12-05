@@ -128,6 +128,37 @@ export function LibraryProvider({ children }: { children: ReactNode }): ReactEle
     }
   }, [updateState])
 
+  useEffect(() => {
+    const unsubscribeState = api.onLibraryChanged((next) => updateState(next))
+    const unsubscribeProgress = api.onProgress((update) => {
+      const current = stateRef.current
+      if (!current) return
+      const existing = current.mangas.find((manga) => manga.id === update.manga.id)
+      if (
+        existing?.lastRead &&
+        update.manga.lastRead &&
+        existing.lastRead.updatedAt > update.manga.lastRead.updatedAt
+      ) {
+        return
+      }
+      updateState({
+        ...current,
+        mangas: current.mangas.map((manga) =>
+          manga.id === update.manga.id ? update.manga : manga
+        ),
+        history: [
+          update.history,
+          ...current.history.filter((entry) => entry.id !== update.history.id)
+        ].slice(0, 250)
+      })
+    })
+
+    return () => {
+      unsubscribeState()
+      unsubscribeProgress()
+    }
+  }, [updateState])
+
   const flushProgress = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current)

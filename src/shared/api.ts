@@ -2,9 +2,13 @@ import type {
   AppInfo,
   ChapterContent,
   ImportReport,
+  LibraryScanReport,
   LibraryState,
   Manga,
   ProgressUpdate,
+  ServerConfigPatch,
+  ServerEvent,
+  ServerState,
   Settings,
   UpdateState,
   WindowState
@@ -37,6 +41,17 @@ export interface MangaAPI {
   installUpdate(): void
   openReleasesPage(): Promise<void>
   onUpdateState(callback: (state: UpdateState) => void): () => void
+  getServerState(): Promise<ServerState>
+  startServer(): Promise<ServerState>
+  stopServer(): Promise<ServerState>
+  updateServerConfig(patch: ServerConfigPatch): Promise<ServerState>
+  rotateServerToken(): Promise<ServerState>
+  chooseServerLibraryRoot(): Promise<ServerState | null>
+  clearServerLibraryRoot(): Promise<ServerState>
+  rescanServerLibrary(): Promise<LibraryScanReport>
+  onServerState(callback: (state: ServerState) => void): () => void
+  onLibraryChanged(callback: (state: LibraryState) => void): () => void
+  onProgress(callback: (update: ProgressUpdate) => void): () => void
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -74,9 +89,13 @@ export type {
   AppInfo,
   ChapterContent,
   ImportReport,
+  LibraryScanReport,
   LibraryState,
   Manga,
   ProgressUpdate,
+  ServerConfigPatch,
+  ServerEvent,
+  ServerState,
   Settings,
   UpdateState,
   WindowState

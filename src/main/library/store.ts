@@ -34,6 +34,19 @@ export interface PageSource {
   pdfPage: number | null
 }
 
+export type LibraryChangeEvent =
+  | { type: 'progress'; update: ProgressUpdate }
+  | { type: 'state'; state: LibraryState }
+
+export interface SaveProgressOptions {
+  updatedAt?: number
+  deviceId?: string
+  /** Ignora escrituras remotas más antiguas que el progreso ya guardado. */
+  onlyIfNewer?: boolean
+}
+
+export type LibraryChangeListener = (event: LibraryChangeEvent) => void
+
 function createDefaultState(): StoredState {
   return {
     version: 1,
@@ -118,13 +131,20 @@ function sanitizeManga(value: unknown): StoredManga | null {
       lastRead = {
         chapterId: chapter.id,
         page: Math.max(0, Math.min(chapter.pages.length - 1, Math.round(asNumber(storedLastRead.page, 0)))),
-        updatedAt: asNumber(storedLastRead.updatedAt, Date.now())
+        updatedAt: asNumber(storedLastRead.updatedAt, Date.now()),
+        ...(typeof storedLastRead.deviceId === 'string' && storedLastRead.deviceId
+          ? { deviceId: storedLastRead.deviceId }
+          : {})
       }
     }
   }
 
   const sourceType =
     value.sourceType === 'archive' ? 'archive' : value.sourceType === 'pdf' ? 'pdf' : 'folder'
+  const sourceMtime =
+    typeof value.sourceMtime === 'number' && Number.isFinite(value.sourceMtime)
+      ? value.sourceMtime
+      : undefined
   const coverPage =
     typeof value.coverPage === 'string' && value.coverPage
       ? value.coverPage
@@ -139,7 +159,8 @@ function sanitizeManga(value: unknown): StoredManga | null {
     chapters,
     lastRead: lastRead && chapterIds.has(lastRead.chapterId) ? lastRead : null,
     sourceType,
-    sourcePath: asString(value.sourcePath, '')
+    sourcePath: asString(value.sourcePath, ''),
+    ...(sourceMtime !== undefined ? { sourceMtime } : {})
   }
 }
 
@@ -150,6 +171,7 @@ export class LibraryStore {
   private state: StoredState = createDefaultState()
   private saveTimer: NodeJS.Timeout | null = null
   private writeChain: Promise<void> = Promise.resolve()
+  private readonly listeners = new Set<LibraryChangeListener>()
 
   constructor(dataDir: string) {
     this.dataDir = resolve(dataDir)
@@ -177,6 +199,28 @@ export class LibraryStore {
     return this.state
   }
 
+  /** Suscribe a cambios de progreso o de biblioteca. Devuelve la función para cancelar. */
+  onChange(listener: LibraryChangeListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private emit(event: LibraryChangeEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event)
+      } catch (error) {
+        console.error('Error en un suscriptor de la biblioteca:', error)
+      }
+    }
+  }
+
+  private emitState(): void {
+    this.emit({ type: 'state', state: this.getPublicState() })
+  }
+
   getPublicState(): LibraryState {
     return {
       mangas: this.state.mangas.map((manga) => this.toPublicManga(manga)),
@@ -198,14 +242,112 @@ export class LibraryStore {
   }
 
   hasSourcePath(sourcePath: string): boolean {
+    return this.findMangaBySourcePath(sourcePath) !== null
+  }
+
+  findMangaBySourcePath(sourcePath: string): StoredManga | null {
     const normalized = normalizeSourcePath(sourcePath)
-    return this.state.mangas.some((manga) => normalizeSourcePath(manga.sourcePath) === normalized)
+    return (
+      this.state.mangas.find((manga) => normalizeSourcePath(manga.sourcePath) === normalized) ??
+      null
+    )
+  }
+
+  /**
+   * Reemplaza el contenido de un manga ya importado conservando id, favorito,
+   * progreso e historial de los capítulos que siguen existiendo.
+   */
+  async refreshManga(
+    id: string,
+    incoming: StoredManga
+  ): Promise<{ changed: boolean; addedChapters: number }> {
+    const manga = this.requireManga(id)
+    if (incoming.chapters.length === 0) return { changed: false, addedChapters: 0 }
+
+    const oldByTitle = new Map<string, StoredChapter>()
+    for (const chapter of manga.chapters) {
+      oldByTitle.set(normalizeForSearch(chapter.title), chapter)
+    }
+
+    const newByTitle = new Map<string, StoredChapter>()
+    let addedChapters = 0
+    const chapters = incoming.chapters.map((chapter) => {
+      const key = normalizeForSearch(chapter.title)
+      const match = oldByTitle.get(key)
+      const next: StoredChapter = match ? { ...chapter, id: match.id } : chapter
+      newByTitle.set(key, next)
+      if (!match) addedChapters += 1
+      return next
+    })
+
+    const sameChapters =
+      chapters.length === manga.chapters.length &&
+      chapters.every((chapter, index) => {
+        const previous = manga.chapters[index]
+        return (
+          previous !== undefined &&
+          previous.id === chapter.id &&
+          previous.title === chapter.title &&
+          previous.pages.length === chapter.pages.length
+        )
+      })
+    const mtimeChanged =
+      incoming.sourceMtime !== undefined && incoming.sourceMtime !== manga.sourceMtime
+
+    if (sameChapters && !mtimeChanged) return { changed: false, addedChapters: 0 }
+
+    let lastRead = manga.lastRead
+    if (lastRead) {
+      const previousChapter = manga.chapters.find((chapter) => chapter.id === lastRead?.chapterId)
+      const nextChapter = previousChapter
+        ? newByTitle.get(normalizeForSearch(previousChapter.title))
+        : undefined
+      lastRead = nextChapter
+        ? {
+            ...lastRead,
+            chapterId: nextChapter.id,
+            page: Math.max(0, Math.min(nextChapter.pages.length - 1, lastRead.page))
+          }
+        : null
+    }
+
+    const history: HistoryEntry[] = []
+    for (const entry of this.state.history) {
+      if (entry.mangaId !== id) {
+        history.push(entry)
+        continue
+      }
+      const previousChapter = manga.chapters.find((chapter) => chapter.id === entry.chapterId)
+      const nextChapter = previousChapter
+        ? newByTitle.get(normalizeForSearch(previousChapter.title))
+        : undefined
+      if (!nextChapter) continue
+      history.push({
+        ...entry,
+        chapterId: nextChapter.id,
+        total: nextChapter.pages.length,
+        page: Math.max(0, Math.min(nextChapter.pages.length - 1, entry.page))
+      })
+    }
+
+    manga.title = incoming.title || manga.title
+    manga.chapters = chapters
+    manga.coverPage = incoming.coverPage
+    manga.lastRead = lastRead
+    manga.sourceType = incoming.sourceType
+    if (incoming.sourceMtime !== undefined) manga.sourceMtime = incoming.sourceMtime
+    this.state.history = history
+
+    await this.persist()
+    this.emitState()
+    return { changed: true, addedChapters }
   }
 
   async addMangas(mangas: StoredManga[]): Promise<void> {
     if (mangas.length === 0) return
     this.state.mangas.push(...mangas)
     await this.persist()
+    this.emitState()
   }
 
   async removeManga(id: string): Promise<StoredManga | null> {
@@ -218,6 +360,7 @@ export class LibraryStore {
     }))
     this.state.history = this.state.history.filter((entry) => entry.mangaId !== id)
     await this.persist()
+    this.emitState()
     return manga
   }
 
@@ -225,6 +368,7 @@ export class LibraryStore {
     const manga = this.requireManga(id)
     manga.favorite = !manga.favorite
     await this.persist()
+    this.emitState()
     return this.toPublicManga(manga)
   }
 
@@ -244,12 +388,14 @@ export class LibraryStore {
     }
     this.state.collections.push(collection)
     await this.persist()
+    this.emitState()
     return collection
   }
 
   async deleteCollection(id: string): Promise<void> {
     this.state.collections = this.state.collections.filter((collection) => collection.id !== id)
     await this.persist()
+    this.emitState()
   }
 
   async setMangaCollections(mangaId: string, collectionIds: string[]): Promise<void> {
@@ -267,16 +413,49 @@ export class LibraryStore {
       }
     })
     await this.persist()
+    this.emitState()
   }
 
-  saveProgress(mangaId: string, chapterId: string, page: number): ProgressUpdate {
+  saveProgress(
+    mangaId: string,
+    chapterId: string,
+    page: number,
+    options: SaveProgressOptions = {}
+  ): ProgressUpdate {
     const manga = this.requireManga(mangaId)
     const chapter = manga.chapters.find((item) => item.id === chapterId)
     if (!chapter) throw new Error('El capítulo ya no existe.')
 
     const safePage = Math.max(0, Math.min(chapter.pages.length - 1, Math.round(page)))
-    const at = Date.now()
-    manga.lastRead = { chapterId, page: safePage, updatedAt: at }
+    const at =
+      typeof options.updatedAt === 'number' && Number.isFinite(options.updatedAt)
+        ? Math.max(0, Math.round(options.updatedAt))
+        : Date.now()
+
+    if (options.onlyIfNewer && manga.lastRead && manga.lastRead.updatedAt > at) {
+      const current = manga.lastRead
+      const currentChapter = manga.chapters.find((item) => item.id === current.chapterId)
+      const existing = this.state.history.find(
+        (entry) => entry.mangaId === mangaId && entry.chapterId === current.chapterId
+      )
+      const history: HistoryEntry =
+        existing ?? {
+          id: `${mangaId}:${current.chapterId}`,
+          mangaId,
+          chapterId: current.chapterId,
+          page: current.page,
+          total: currentChapter?.pages.length ?? chapter.pages.length,
+          at: current.updatedAt
+        }
+      return { manga: this.toPublicManga(manga), history, applied: false }
+    }
+
+    manga.lastRead = {
+      chapterId,
+      page: safePage,
+      updatedAt: at,
+      ...(options.deviceId ? { deviceId: options.deviceId } : {})
+    }
 
     const history: HistoryEntry = {
       id: `${mangaId}:${chapterId}`,
@@ -292,7 +471,9 @@ export class LibraryStore {
     ].slice(0, HISTORY_LIMIT)
 
     this.scheduleSave()
-    return { manga: this.toPublicManga(manga), history }
+    const update: ProgressUpdate = { manga: this.toPublicManga(manga), history, applied: true }
+    this.emit({ type: 'progress', update })
+    return update
   }
 
   async updateSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -312,6 +493,7 @@ export class LibraryStore {
     }
     this.state.settings = next
     await this.persist()
+    this.emitState()
     return { ...next }
   }
 
@@ -452,7 +634,8 @@ export class LibraryStore {
           chapterTitle: chapter.title,
           page: Math.max(0, Math.min(chapter.pages.length - 1, manga.lastRead.page)),
           pageCount: chapter.pages.length,
-          updatedAt: manga.lastRead.updatedAt
+          updatedAt: manga.lastRead.updatedAt,
+          ...(manga.lastRead.deviceId ? { deviceId: manga.lastRead.deviceId } : {})
         }
       : null
 

@@ -1,11 +1,12 @@
-import { access, copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { importPaths } from '../../src/main/library/importer'
+import { importPaths, scanLibraryRoot } from '../../src/main/library/importer'
 import { closePdfDocuments, ensurePdfPage } from '../../src/main/library/pdf'
 import { LibraryStore } from '../../src/main/library/store'
 import { createFixtures, type Fixtures } from '../helpers/fixtures'
+import { pagePng } from '../helpers/png'
 
 const tempDirs: string[] = []
 
@@ -129,6 +130,39 @@ describe('importPaths', () => {
     const second = await importPaths({ store, cacheDir: store.cacheDir }, [fixtures.folderPath])
     expect(second.mangas).toHaveLength(0)
     expect(second.skipped).toBe(1)
+    expect(store.getPublicState().mangas).toHaveLength(1)
+  })
+
+  it('actualiza un manga existente al escanear capítulos nuevos sin perder el progreso', async () => {
+    const { store, fixtures } = await createWorkspace()
+    const deps = { store, cacheDir: store.cacheDir }
+    await importPaths(deps, [fixtures.folderPath])
+
+    const original = store.getState().mangas[0]
+    const originalChapterId = original.chapters[0].id
+    store.saveProgress(original.id, originalChapterId, 1, { deviceId: 'test' })
+
+    await mkdir(join(fixtures.folderPath, 'Capítulo 03'), { recursive: true })
+    await writeFile(join(fixtures.folderPath, 'Capítulo 03', '001.png'), pagePng(6))
+    const future = new Date(Date.now() + 5000)
+    await utimes(fixtures.folderPath, future, future)
+
+    const report = await scanLibraryRoot(deps, fixtures.folderPath)
+
+    expect(report.errors).toEqual([])
+    expect(report.mangas).toHaveLength(0)
+    expect(report.updated).toBe(1)
+
+    const updated = store.getState().mangas[0]
+    expect(updated.id).toBe(original.id)
+    expect(updated.chapters.map((chapter) => chapter.title)).toEqual([
+      'Capítulo 01',
+      'Capítulo 02',
+      'Capítulo 03'
+    ])
+    expect(updated.chapters[0].id).toBe(originalChapterId)
+    expect(updated.lastRead?.chapterId).toBe(originalChapterId)
+    expect(updated.lastRead?.page).toBe(1)
     expect(store.getPublicState().mangas).toHaveLength(1)
   })
 

@@ -4,6 +4,7 @@ import { LibraryStore } from './library/store'
 import { setPdfjsDirectory } from './library/pdf'
 import { registerIpc, sendWindowState } from './ipc'
 import { handleMediaProtocol, registerMediaScheme } from './protocol'
+import { LibraryServer } from './server'
 import { clearAutoCheckTimer, initializeUpdater } from './updater'
 
 app.setName('Manga Reader')
@@ -14,6 +15,7 @@ if (dataDirOverride) app.setPath('userData', resolve(dataDirOverride))
 
 const store = new LibraryStore(join(app.getPath('userData'), 'library'))
 let mainWindow: BrowserWindow | null = null
+let server: LibraryServer | null = null
 
 registerMediaScheme()
 
@@ -41,6 +43,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     clearAutoCheckTimer()
+    if (server) void server.dispose()
     store.flushSync()
   })
 }
@@ -54,8 +57,18 @@ async function start(): Promise<void> {
   )
   await store.load()
   handleMediaProtocol(store)
-  registerIpc(store, () => mainWindow)
+
+  server = new LibraryServer(store, join(store.dataDir, 'server.json'), {
+    name: 'Manga Reader',
+    version: app.getVersion()
+  })
+  await server.load()
+
+  registerIpc(store, () => mainWindow, server)
+  wireLibraryServer(server)
   initializeUpdater()
+
+  if (server.getConfig().enabled) void server.start()
 
   if (app.isPackaged) {
     const csp = [
@@ -81,6 +94,23 @@ async function start(): Promise<void> {
   }
 
   createWindow()
+}
+
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send(channel, payload)
+}
+
+function wireLibraryServer(libraryServer: LibraryServer): void {
+  store.onChange((event) => {
+    if (event.type === 'progress') {
+      sendToRenderer('library:progress', event.update)
+    } else {
+      sendToRenderer('library:changed', event.state)
+    }
+  })
+
+  libraryServer.onState((state) => sendToRenderer('server:state', state))
 }
 
 function createWindow(): void {

@@ -52,8 +52,20 @@ export interface ImportDeps {
 
 export interface PreparedImport {
   mangas: StoredManga[]
+  updated: number
   skipped: number
   errors: string[]
+}
+
+interface ImportOptions {
+  /** Relee los mangas ya importados cuando su fuente cambió. */
+  refreshExisting?: boolean
+}
+
+interface BuildOptions {
+  id?: string
+  addedAt?: number
+  sourceMtime?: number
 }
 
 function friendlyError(error: unknown): string {
@@ -306,19 +318,27 @@ async function prepareCover(chapters: StoredChapter[]): Promise<void> {
   }
 }
 
-async function buildFolderManga(directory: string, cacheDir: string, store: LibraryStore): Promise<StoredManga> {
+async function buildFolderManga(
+  directory: string,
+  cacheDir: string,
+  store: LibraryStore,
+  options: BuildOptions = {}
+): Promise<StoredManga> {
   const chapterSources = await detectChapters(directory)
   if (chapterSources.length === 0) {
     throw new Error('No se encontraron imágenes (JPG, PNG o WEBP) ni PDF en la carpeta.')
   }
 
-  const mangaId = randomUUID()
+  const mangaId = options.id ?? randomUUID()
   const mangaCache = join(cacheDir, mangaId)
+  const createdDirs: string[] = []
   try {
     const chapters: StoredChapter[] = []
     for (const source of chapterSources) {
       const chapterId = randomUUID()
-      const built = await buildChapterPages(source, join(mangaCache, chapterId))
+      const chapterCache = join(mangaCache, chapterId)
+      createdDirs.push(chapterCache)
+      const built = await buildChapterPages(source, chapterCache)
       if (built.pages.length === 0) continue
       chapters.push({
         id: chapterId,
@@ -335,46 +355,65 @@ async function buildFolderManga(directory: string, cacheDir: string, store: Libr
     return {
       id: mangaId,
       title: prettyName(basename(directory)) || 'Manga sin título',
-      addedAt: Date.now(),
+      addedAt: options.addedAt ?? Date.now(),
       favorite: false,
       coverPage: chapters[0].pages[0]?.file ?? null,
       chapters,
       lastRead: null,
       sourceType: 'folder',
-      sourcePath: resolve(directory)
+      sourcePath: resolve(directory),
+      sourceMtime: options.sourceMtime ?? (await stat(directory)).mtimeMs
     }
   } catch (error) {
-    await rm(mangaCache, { recursive: true, force: true }).catch(() => undefined)
+    if (options.id) {
+      await Promise.all(
+        createdDirs.map((dir) => rm(dir, { recursive: true, force: true }).catch(() => undefined))
+      )
+    } else {
+      await rm(mangaCache, { recursive: true, force: true }).catch(() => undefined)
+    }
     throw error
   }
 }
 
-async function buildArchiveManga(archivePath: string, cacheDir: string): Promise<StoredManga> {
-  const mangaId = randomUUID()
+async function buildArchiveManga(
+  archivePath: string,
+  cacheDir: string,
+  options: BuildOptions = {}
+): Promise<StoredManga> {
+  const mangaId = options.id ?? randomUUID()
   const chapterId = randomUUID()
   const mangaCache = join(cacheDir, mangaId)
+  const chapterCache = join(mangaCache, chapterId)
   try {
-    const pages = await extractArchive(archivePath, join(mangaCache, chapterId))
+    const pages = await extractArchive(archivePath, chapterCache)
     if (pages.length === 0) throw new Error('El archivo no contiene imágenes compatibles.')
     return {
       id: mangaId,
       title: prettyName(basename(archivePath, extname(archivePath))) || 'Manga sin título',
-      addedAt: Date.now(),
+      addedAt: options.addedAt ?? Date.now(),
       favorite: false,
       coverPage: pages[0].file,
       chapters: [{ id: chapterId, title: 'Capítulo 1', pages }],
       lastRead: null,
       sourceType: 'archive',
-      sourcePath: resolve(archivePath)
+      sourcePath: resolve(archivePath),
+      sourceMtime: options.sourceMtime ?? (await stat(archivePath)).mtimeMs
     }
   } catch (error) {
-    await rm(mangaCache, { recursive: true, force: true }).catch(() => undefined)
+    await rm(options.id ? chapterCache : mangaCache, { recursive: true, force: true }).catch(
+      () => undefined
+    )
     throw error
   }
 }
 
-async function buildPdfManga(pdfPath: string, cacheDir: string): Promise<StoredManga> {
-  const mangaId = randomUUID()
+async function buildPdfManga(
+  pdfPath: string,
+  cacheDir: string,
+  options: BuildOptions = {}
+): Promise<StoredManga> {
+  const mangaId = options.id ?? randomUUID()
   const chapterId = randomUUID()
   const mangaCache = join(cacheDir, mangaId)
   const chapterDir = join(mangaCache, chapterId)
@@ -390,43 +429,208 @@ async function buildPdfManga(pdfPath: string, cacheDir: string): Promise<StoredM
     return {
       id: mangaId,
       title: prettyName(basename(pdfPath, extname(pdfPath))) || 'Manga sin título',
-      addedAt: Date.now(),
+      addedAt: options.addedAt ?? Date.now(),
       favorite: false,
       coverPage: pages[0].file,
       chapters,
       lastRead: null,
       sourceType: 'pdf',
-      sourcePath: resolve(pdfPath)
+      sourcePath: resolve(pdfPath),
+      sourceMtime: options.sourceMtime ?? (await stat(pdfPath)).mtimeMs
     }
   } catch (error) {
-    await rm(mangaCache, { recursive: true, force: true }).catch(() => undefined)
+    await rm(options.id ? chapterDir : mangaCache, { recursive: true, force: true }).catch(
+      () => undefined
+    )
     throw error
   }
 }
 
-async function buildManga(path: string, deps: ImportDeps): Promise<StoredManga> {
+function isHiddenName(name: string): boolean {
+  return name.startsWith('.') || name === '__MACOSX'
+}
+
+function isChapterName(name: string): boolean {
+  return (
+    /^(?:cap(?:[ií]tulo|itulo)?|chapter|ch|tomo|tom|vol(?:ume)?|ep(?:isodio|isode)?)[\s._-]*\d+/i.test(
+      name
+    ) || /^\d{1,4}(?:[\s._-]|$)/.test(name)
+  )
+}
+
+async function looksLikeManga(directory: string): Promise<boolean> {
+  let entries
+  try {
+    entries = await readdir(directory, { withFileTypes: true })
+  } catch {
+    return false
+  }
+
+  if (
+    entries.some(
+      (entry) =>
+        entry.isFile() &&
+        (isImageFile(entry.name) || isArchiveFile(entry.name) || isPdfFile(entry.name))
+    )
+  ) {
+    return true
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory() || isHiddenName(entry.name)) continue
+    const child = join(directory, entry.name)
+    const childEntries = await readdir(child, { withFileTypes: true }).catch(() => [])
+    if (
+      childEntries.some(
+        (item) =>
+          item.isFile() &&
+          (isImageFile(item.name) || isArchiveFile(item.name) || isPdfFile(item.name))
+      )
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
+async function discoverAt(directory: string, depth: number, depthLimit: number): Promise<string[]> {
+  let entries
+  try {
+    entries = await readdir(directory, { withFileTypes: true })
+  } catch {
+    return []
+  }
+
+  const dirs = entries
+    .filter((entry) => entry.isDirectory() && !isHiddenName(entry.name))
+    .map((entry) => join(directory, entry.name))
+    .sort((a, b) => naturalCompare(a, b))
+
+  const images = entries.filter((entry) => entry.isFile() && isImageFile(entry.name))
+  const loose = entries
+    .filter(
+      (entry) =>
+        entry.isFile() && (isArchiveFile(entry.name) || isPdfFile(entry.name))
+    )
+    .map((entry) => join(directory, entry.name))
+    .sort((a, b) => naturalCompare(a, b))
+
+  if (images.length > 0) return [directory]
+  if (dirs.length === 0) return loose.length > 0 ? [directory] : []
+
+  // Una carpeta cuyos hijos son capítulos es un manga, no una biblioteca.
+  if (dirs.every((dir) => isChapterName(basename(dir)))) return [directory]
+
+  if (depth >= depthLimit) {
+    return (await looksLikeManga(directory)) ? [directory] : []
+  }
+
+  const found: string[] = [...loose]
+  for (const dir of dirs) {
+    found.push(...(await discoverAt(dir, depth + 1, depthLimit)))
+  }
+  return found
+}
+
+/**
+ * Descubre los mangas de una carpeta raíz. Entiende tanto una biblioteca con
+ * una carpeta por manga como una carpeta de manga con capítulos dentro.
+ */
+export async function discoverMangaPaths(root: string): Promise<string[]> {
+  const target = resolve(root)
+  const info = await stat(target).catch(() => null)
+  if (!info) throw new Error('La carpeta no existe.')
+  if (info.isFile()) {
+    if (isArchiveFile(target) || isPdfFile(target)) return [target]
+    throw new Error('Formato no compatible. Usa CBZ, ZIP, PDF o una carpeta con imágenes.')
+  }
+  if (!info.isDirectory()) throw new Error('La ruta no es una carpeta.')
+
+  const found = await discoverAt(target, 0, 3)
+  return Array.from(new Set(found)).sort((a, b) => naturalCompare(a, b))
+}
+
+/** Escanea una carpeta raíz completa e importa o actualiza cada manga. */
+export async function scanLibraryRoot(deps: ImportDeps, root: string): Promise<PreparedImport> {
+  let paths: string[]
+  try {
+    paths = await discoverMangaPaths(root)
+  } catch (error) {
+    return { mangas: [], updated: 0, skipped: 0, errors: [friendlyError(error)] }
+  }
+  if (paths.length === 0) {
+    return {
+      mangas: [],
+      updated: 0,
+      skipped: 0,
+      errors: ['No se encontraron mangas en la carpeta seleccionada.']
+    }
+  }
+  return importPaths(deps, paths, { refreshExisting: true })
+}
+
+async function buildManga(
+  path: string,
+  deps: ImportDeps,
+  options: BuildOptions = {}
+): Promise<StoredManga> {
   const info = await stat(path).catch(() => null)
   if (!info) throw new Error('La ruta no existe.')
-  if (info.isDirectory()) return buildFolderManga(path, deps.cacheDir, deps.store)
-  if (info.isFile() && isArchiveFile(path)) return buildArchiveManga(path, deps.cacheDir)
-  if (info.isFile() && isPdfFile(path)) return buildPdfManga(path, deps.cacheDir)
+  const buildOptions = { ...options, sourceMtime: options.sourceMtime ?? info.mtimeMs }
+  if (info.isDirectory()) return buildFolderManga(path, deps.cacheDir, deps.store, buildOptions)
+  if (info.isFile() && isArchiveFile(path)) {
+    return buildArchiveManga(path, deps.cacheDir, buildOptions)
+  }
+  if (info.isFile() && isPdfFile(path)) return buildPdfManga(path, deps.cacheDir, buildOptions)
   throw new Error('Formato no compatible. Usa CBZ, ZIP, PDF o una carpeta con imágenes.')
 }
 
-export async function importPaths(deps: ImportDeps, paths: string[]): Promise<PreparedImport> {
+export async function importPaths(
+  deps: ImportDeps,
+  paths: string[],
+  options: ImportOptions = {}
+): Promise<PreparedImport> {
   const prepared: StoredManga[] = []
   const errors: string[] = []
+  let updated = 0
   let skipped = 0
   const seen = new Set<string>()
 
   for (const rawPath of paths) {
     const path = resolve(rawPath)
     const normalized = normalizeSourcePath(path)
-    if (seen.has(normalized) || deps.store.hasSourcePath(path)) {
+    if (seen.has(normalized)) {
       skipped += 1
       continue
     }
     seen.add(normalized)
+
+    const existing = deps.store.findMangaBySourcePath(path)
+    if (existing) {
+      if (!options.refreshExisting) {
+        skipped += 1
+        continue
+      }
+      try {
+        const info = await stat(path)
+        if (existing.sourceMtime !== undefined && existing.sourceMtime === info.mtimeMs) {
+          skipped += 1
+          continue
+        }
+        const incoming = await buildManga(path, deps, {
+          id: existing.id,
+          addedAt: existing.addedAt,
+          sourceMtime: info.mtimeMs
+        })
+        const result = await deps.store.refreshManga(existing.id, incoming)
+        if (result.changed) updated += 1
+        else skipped += 1
+      } catch (error) {
+        errors.push(`${basename(path)}: ${friendlyError(error)}`)
+      }
+      continue
+    }
 
     try {
       prepared.push(await buildManga(path, deps))
@@ -443,9 +647,9 @@ export async function importPaths(deps: ImportDeps, paths: string[]): Promise<Pr
         await rm(join(deps.cacheDir, manga.id), { recursive: true, force: true }).catch(() => undefined)
       }
       errors.push(`No se pudo guardar la biblioteca: ${friendlyError(error)}`)
-      return { mangas: [], skipped, errors }
+      return { mangas: [], updated, skipped, errors }
     }
   }
 
-  return { mangas: prepared, skipped, errors }
+  return { mangas: prepared, updated, skipped, errors }
 }

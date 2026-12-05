@@ -20,6 +20,7 @@ export interface LastRead {
   page: number
   pageCount: number
   updatedAt: number
+  deviceId?: string
 }
 
 export interface Manga {
@@ -74,7 +75,54 @@ export interface ChapterContent {
 export interface ProgressUpdate {
   manga: Manga
   history: HistoryEntry
+  /** False cuando una escritura remota más antigua se ignora por arbitraje. */
+  applied?: boolean
 }
+
+export type ServerStatus = 'stopped' | 'starting' | 'running' | 'error'
+
+export interface ServerConfig {
+  enabled: boolean
+  port: number
+  token: string
+  libraryRoot: string | null
+  autoScan: boolean
+  deviceId: string
+}
+
+export interface ServerConfigPatch {
+  enabled?: boolean
+  port?: number
+  autoScan?: boolean
+  libraryRoot?: string | null
+  token?: string
+}
+
+export interface ServerState {
+  status: ServerStatus
+  enabled: boolean
+  port: number
+  urls: string[]
+  clients: number
+  error: string | null
+  libraryRoot: string | null
+  autoScan: boolean
+  token: string
+  deviceId: string
+}
+
+export interface LibraryScanReport {
+  imported: number
+  updated: number
+  skipped: number
+  errors: string[]
+}
+
+export type ServerEvent =
+  | { type: 'hello'; state: LibraryState; server: { name: string; version: string } }
+  | { type: 'progress'; update: ProgressUpdate }
+  | { type: 'library'; state: LibraryState }
+  | { type: 'pong'; at: number }
 
 export interface ImportReport {
   state: LibraryState

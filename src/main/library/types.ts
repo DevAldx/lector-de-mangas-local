@@ -20,6 +20,7 @@ export interface StoredLastRead {
   chapterId: string
   page: number
   updatedAt: number
+  deviceId?: string
 }
 
 export interface StoredManga {
@@ -32,6 +33,8 @@ export interface StoredManga {
   lastRead: StoredLastRead | null
   sourceType: SourceType
   sourcePath: string
+  /** Última modificación conocida de la fuente, para detectar capítulos nuevos. */
+  sourceMtime?: number
 }
 
 export interface StoredState {

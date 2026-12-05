@@ -7,3 +7,7 @@ playwright-report/
 tests/.tmp/
 *.log
 .DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+ios/**/build/
