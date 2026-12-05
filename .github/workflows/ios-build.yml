@@ -24,6 +24,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
@@ -72,6 +73,38 @@ jobs:
 
           print(f'Líneas con error: {len(errors)}')
           PY
+
+      - name: Probar arranque en simulador
+        run: |
+          set -euo pipefail
+          DEVICE_ID=$(xcrun simctl list devices available | grep -m1 'iPhone' | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "Simulador elegido: $DEVICE_ID"
+          xcrun simctl boot "$DEVICE_ID" 2>/dev/null || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl status_bar "$DEVICE_ID" override --time '9:41' --batteryLevel 100 2>/dev/null || true
+
+          APP=build/DerivedData/Build/Products/Debug-iphonesimulator/MangaReader.app
+          test -d "$APP"
+          xcrun simctl install "$DEVICE_ID" "$APP"
+          xcrun simctl launch "$DEVICE_ID" com.mangareader.ios
+          sleep 8
+          xcrun simctl io "$DEVICE_ID" screenshot ios-launch.png
+
+          if ! xcrun simctl spawn "$DEVICE_ID" launchctl list | grep -q com.mangareader.ios; then
+            echo "::error::La app no sigue en ejecución 8 s después del lanzamiento"
+            xcrun simctl spawn "$DEVICE_ID" log show --last 2m --predicate 'process == "MangaReader"' --style compact | tail -80 || true
+            exit 1
+          fi
+          echo "::notice::La app arrancó y siguió en ejecución en el simulador"
+
+      - name: Guardar captura del simulador
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-launch-screenshot
+          path: ios-launch.png
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Resumen de compilación
         if: always()
