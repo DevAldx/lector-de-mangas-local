@@ -8,6 +8,7 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 - **Importación** de carpetas con imágenes o capítulos, y de archivos CBZ/ZIP o PDF.
 - **Lector** vertical o manga (doble página de derecha a izquierda, con giro 3D), zoom, pantalla completa, navegación por teclado y ratón.
 - **Memoria de lectura**: al abrir un manga continúa en la última página leída.
+- **Estados de lectura** únicos por manga (Nuevo, Pendiente, Leyendo, Completado, En pausa y Abandonado) con etiqueta de color sobre la portada y cambio inmediato desde la tarjeta o el menú de opciones. Un manga nuevo pasa a «Leyendo» al guardar el primer progreso, y los cambios manuales se respetan en lecturas y escaneos posteriores.
 - **Favoritos, colecciones e historial** de lecturas recientes. Las colecciones se llenan desde la propia colección con el botón «Añadir mangas» (con buscador y selección múltiple) o desde el menú de opciones de cada manga.
 - **Búsqueda y orden** por nombre o última lectura.
 - **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
@@ -61,7 +62,7 @@ El contrato completo de endpoints, autenticación, WebSocket y sincronización e
 
 El cliente nativo SwiftUI está en [`ios/`](ios/README.md). Se abre con `ios/MangaReader/MangaReader.xcodeproj` en un Mac con Xcode y se conecta al servidor local usando la URL de la red y el token que muestra la app del PC.
 
-Incluye biblioteca, búsqueda, detalle de manga, lector vertical/horizontal, favoritos, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador; todavía falta probarlo en un iPhone real y contra el servidor en una red local. Si no tienes Mac, el workflow `ios-ipa.yml` genera un `.ipa` sin firmar que se puede instalar con Sideloadly desde Windows (ver [`ios/README.md`](ios/README.md)).
+Incluye biblioteca con menú lateral por gesto (Biblioteca, Favoritos, Historial, Colecciones y Ajustes), búsqueda, detalle de manga, estados de lectura, lector vertical/manga, favoritos visibles, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador, y también genera el `.ipa` sin firmar que se instala con Sideloadly desde Windows (ver [`ios/README.md`](ios/README.md)).
 
 ### Instalación en Windows
 
