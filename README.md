@@ -12,7 +12,7 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 - **Búsqueda y orden** por nombre o última lectura.
 - **Ajustes** de color de acento y modo de lectura, guardados automáticamente.
 - **Actualizaciones desde GitHub** con aviso de versión nueva, descarga e instalación desde la propia app.
-- **Servidor local opcional** HTTP + WebSocket para compartir la misma biblioteca y el progreso con la futura app del iPhone en la red local. Se activa desde Ajustes y no afecta a la lectura local cuando está apagado.
+- **Servidor local opcional** HTTP + WebSocket para compartir la misma biblioteca y el progreso con la app del iPhone en la red local. Se activa desde Ajustes y no afecta a la lectura local cuando está apagado.
 - **Local por defecto**: no hay cuentas ni servicios externos. Los ajustes y el progreso se guardan en el equipo y la app solo se conecta a GitHub si buscas una actualización o a tu red si activas el servidor local.
 
 Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Los PDF se importan al instante: sus páginas se convierten a imágenes en la caché local a medida que se van leyendo.
@@ -61,7 +61,7 @@ El contrato completo de endpoints, autenticación, WebSocket y sincronización e
 
 El cliente nativo SwiftUI está en [`ios/`](ios/README.md). Se abre con `ios/MangaReader/MangaReader.xcodeproj` en un Mac con Xcode y se conecta al servidor local usando la URL de la red y el token que muestra la app del PC.
 
-Incluye biblioteca, búsqueda, detalle de manga, lector vertical/horizontal, favoritos, progreso por WebSocket y escaneo remoto. Es la primera versión del cliente; requiere compilarlo y probarlo en un Mac y en un iPhone real.
+Incluye biblioteca, búsqueda, detalle de manga, lector vertical/horizontal, favoritos, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador; todavía falta probarlo en un iPhone real y contra el servidor en una red local.
 
 ### Instalación en Windows
 

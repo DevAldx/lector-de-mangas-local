@@ -44,11 +44,23 @@ firewall, permite la conexión en redes privadas.
 - Persistencia de la URL, el token y el identificador del dispositivo en
   `UserDefaults`.
 
+## Verificación automática
+
+El workflow `.github/workflows/ios-build.yml` compila el esquema `MangaReader`
+en un runner macOS (Xcode 16.4) y lo arranca en un simulador. Comprueba:
+
+- Compilación sin firma para `generic/platform=iOS Simulator`.
+- Instalación y lanzamiento en un iPhone simulado.
+- Que la app sigue en ejecución y que la UI se renderiza (captura subida como
+  artefacto).
+
+No sustituye una prueba en un iPhone real ni una prueba de red contra el PC.
+
 ## Limitaciones conocidas
 
-- No hay compilación ni prueba real en este repositorio de Windows: el código
-  Swift y el proyecto de Xcode se han creado, pero hay que abrirlos en un Mac
-  para compilarlos por primera vez.
+- Compilado y arrancado en simulador mediante GitHub Actions, pero todavía no
+  se ha probado en un iPhone físico ni contra el servidor en una red real con
+  firewall.
 - El servidor no usa HTTPS. La app permite HTTP local de forma explícita
   (`NSAllowsArbitraryLoads`) porque está pensada para una red doméstica. No la
   uses en una red pública.
