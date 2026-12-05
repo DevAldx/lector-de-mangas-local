@@ -33,7 +33,7 @@ struct SettingsView: View {
             }
 
             Section {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     ForEach(accentPresets, id: \.self) { preset in
                         Button {
                             applyAccent(preset)

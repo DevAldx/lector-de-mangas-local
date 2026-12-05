@@ -84,7 +84,7 @@ struct SidebarView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 12)
                             .background(
-                                selection == section ? Color.white.opacity(0.1) : .clear,
+                                selection == section ? Color.white.opacity(0.1) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                             )
                         }
@@ -108,7 +108,7 @@ struct SidebarView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
-                        .background(.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 8)
