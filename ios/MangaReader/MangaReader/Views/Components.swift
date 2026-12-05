@@ -54,27 +54,32 @@ struct RemoteImage: View {
     var placeholder: String = "photo"
 
     var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeInOut(duration: 0.2))) { phase in
-            switch phase {
-            case let .success(image):
-                image
-                    .resizable()
-                    .scaledToFill()
-            case .failure:
-                placeholderView(systemName: "exclamationmark.triangle")
-            case .empty:
-                ZStack {
-                    Color.white.opacity(0.05)
-                    ProgressView()
-                        .tint(.white.opacity(0.7))
+        // Color.clear fija el tamaño exacto de la portada; la imagen se dibuja
+        // dentro con overlay y .clipped() evita que se desborde nunca de la
+        // celda, aunque la imagen tenga otra proporción.
+        Color.clear
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeInOut(duration: 0.2))) { phase in
+                    switch phase {
+                    case let .success(image):
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    case .failure:
+                        placeholderView(systemName: "exclamationmark.triangle")
+                    case .empty:
+                        ZStack {
+                            Color.white.opacity(0.05)
+                            ProgressView()
+                                .tint(.white.opacity(0.7))
+                        }
+                    @unknown default:
+                        placeholderView(systemName: placeholder)
+                    }
                 }
-            @unknown default:
-                placeholderView(systemName: placeholder)
             }
-        }
-        .aspectRatio(aspectRatio, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .clipped()
+            .clipped()
     }
 
     private func placeholderView(systemName: String) -> some View {
@@ -144,45 +149,38 @@ struct MangaCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .bottom) {
-                NavigationLink {
-                    MangaDetailView(mangaID: manga.id)
-                } label: {
-                    ZStack(alignment: .bottom) {
-                        RemoteImage(url: library.coverURL(for: manga), aspectRatio: 2 / 3)
+                RemoteImage(url: library.coverURL(for: manga), aspectRatio: 2 / 3)
 
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.82)],
-                            startPoint: .center,
-                            endPoint: .bottom
-                        )
-                        .allowsHitTesting(false)
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.82)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
 
-                        if manga.progress > 0 {
-                            VStack {
-                                Spacer()
-                                HStack(spacing: 6) {
-                                    Capsule()
-                                        .fill(.white.opacity(0.22))
-                                        .frame(height: 4)
-                                        .overlay(alignment: .leading) {
-                                            GeometryReader { proxy in
-                                                Capsule()
-                                                    .fill(accent)
-                                                    .frame(width: proxy.size.width * CGFloat(manga.progress))
-                                            }
-                                        }
-                                    Text("\(manga.progressPercent)%")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white.opacity(0.9))
-                                        .monospacedDigit()
+                if manga.progress > 0 {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Capsule()
+                                .fill(.white.opacity(0.22))
+                                .frame(height: 4)
+                                .overlay(alignment: .leading) {
+                                    GeometryReader { proxy in
+                                        Capsule()
+                                            .fill(accent)
+                                            .frame(width: proxy.size.width * CGFloat(manga.progress))
+                                    }
                                 }
-                                .padding(.horizontal, 9)
-                                .padding(.bottom, 8)
-                            }
+                            Text("\(manga.progressPercent)%")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .monospacedDigit()
                         }
+                        .padding(.horizontal, 9)
+                        .padding(.bottom, 8)
                     }
                 }
-                .buttonStyle(.plain)
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
@@ -224,24 +222,17 @@ struct MangaCard: View {
                 .padding(8)
             }
 
-            NavigationLink {
-                MangaDetailView(mangaID: manga.id)
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(manga.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(2)
-                        .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(manga.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .foregroundStyle(.primary)
 
-                    Text(manga.currentChapterTitle ?? "Sin empezar")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                Text(manga.currentChapterTitle ?? "Sin empezar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
         }
     }
 }

@@ -222,7 +222,12 @@ struct LibraryView: View {
                     spacing: 28
                 ) {
                     ForEach(displayedMangas) { manga in
-                        MangaCard(manga: manga)
+                        NavigationLink {
+                            MangaDetailView(mangaID: manga.id)
+                        } label: {
+                            MangaCard(manga: manga)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 18)
