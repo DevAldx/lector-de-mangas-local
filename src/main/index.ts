@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, session } from 'electron'
+import { app, BrowserWindow, Menu, nativeImage, session, Tray } from 'electron'
 import { join, resolve } from 'node:path'
 import { LibraryStore } from './library/store'
 import { setPdfjsDirectory } from './library/pdf'
@@ -16,6 +16,9 @@ if (dataDirOverride) app.setPath('userData', resolve(dataDirOverride))
 const store = new LibraryStore(join(app.getPath('userData'), 'library'))
 let mainWindow: BrowserWindow | null = null
 let server: LibraryServer | null = null
+let tray: Tray | null = null
+let isQuitting = false
+let showedBackgroundHint = false
 
 registerMediaScheme()
 
@@ -25,6 +28,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return
     if (mainWindow.isMinimized()) mainWindow.restore()
+    if (!mainWindow.isVisible()) mainWindow.show()
     mainWindow.focus()
   })
 
@@ -42,6 +46,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    isQuitting = true
     clearAutoCheckTimer()
     if (server) void server.dispose()
     store.flushSync()
@@ -94,6 +99,7 @@ async function start(): Promise<void> {
   }
 
   createWindow()
+  createTray()
 }
 
 function sendToRenderer(channel: string, payload: unknown): void {
@@ -110,7 +116,10 @@ function wireLibraryServer(libraryServer: LibraryServer): void {
     }
   })
 
-  libraryServer.onState((state) => sendToRenderer('server:state', state))
+  libraryServer.onState((state) => {
+    sendToRenderer('server:state', state)
+    rebuildTrayMenu()
+  })
 }
 
 function createWindow(): void {
@@ -144,7 +153,16 @@ function createWindow(): void {
   win.on('enter-full-screen', pushWindowState)
   win.on('leave-full-screen', pushWindowState)
   win.webContents.on('did-finish-load', pushWindowState)
-  win.on('close', () => store.flushSync())
+  // Cerrar la ventana deja la app en segundo plano para no cortar la
+  // conexión con el iPhone; salir de verdad solo desde la bandeja.
+  win.on('close', (event) => {
+    store.flushSync()
+    if (!isQuitting) {
+      event.preventDefault()
+      win.hide()
+      notifyBackgroundOnce()
+    }
+  })
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
@@ -162,4 +180,59 @@ function createWindow(): void {
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
+
+function createTray(): void {
+  if (tray) return
+  const icon = nativeImage
+    .createFromPath(join(__dirname, '../../build/icon.png'))
+    .resize({ width: 16, height: 16 })
+  tray = new Tray(icon)
+  rebuildTrayMenu()
+}
+
+function rebuildTrayMenu(): void {
+  if (!tray || !server) return
+  const running = server.getState().status === 'running'
+  const port = server.getConfig().port
+
+  tray.setToolTip(
+    running ? `Manga Reader · servidor activo (puerto ${port})` : 'Manga Reader · servidor apagado'
+  )
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Mostrar Manga Reader', click: () => showMainWindow() },
+      { type: 'separator' },
+      {
+        label: running ? `Detener servidor (puerto ${port})` : 'Iniciar servidor',
+        click: () => {
+          if (!server) return
+          void (running ? server.stop() : server.start())
+        }
+      },
+      { type: 'separator' },
+      { label: 'Salir', click: () => app.quit() }
+    ])
+  )
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function notifyBackgroundOnce(): void {
+  if (showedBackgroundHint || process.platform !== 'win32') return
+  showedBackgroundHint = true
+  tray?.displayBalloon({
+    icon: nativeImage.createFromPath(join(__dirname, '../../build/icon.png')),
+    title: 'Manga Reader sigue activo',
+    content:
+      'La conexión con tu iPhone continúa en segundo plano. Usa el icono de la bandeja para volver a abrir la app o cerrarla del todo.'
+  })
 }

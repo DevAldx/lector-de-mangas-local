@@ -387,3 +387,38 @@ test('el servidor embebido sirve la biblioteca con token', async () => {
     expect(stopped.status).toBe('stopped')
   }
 })
+
+test('cerrar la ventana deja la app en segundo plano con el servidor activo', async () => {
+  test.setTimeout(120_000)
+  if (app) await app.close().catch(() => undefined)
+  await launch()
+
+  const port = 40000 + Math.floor(Math.random() * 20000)
+  const started = await page.evaluate(async (chosenPort) => {
+    await window.mangaAPI.updateServerConfig({ port: chosenPort })
+    return window.mangaAPI.startServer()
+  }, port)
+  expect(started.status).toBe('running')
+
+  // Cerrar la ventana (botón X): debe ocultarse, no destruirse.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].close()
+  })
+  const windowState = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    return { count: BrowserWindow.getAllWindows().length, visible: win.isVisible(), destroyed: win.isDestroyed() }
+  })
+  expect(windowState.count).toBe(1)
+  expect(windowState.visible).toBe(false)
+  expect(windowState.destroyed).toBe(false)
+
+  // La conexión con el iPhone sigue viva sin ventana visible.
+  const health = await fetch(`http://127.0.0.1:${port}/api/health`)
+  expect(health.status).toBe(200)
+
+  // Volver a abrir desde la bandeja (mostrar ventana) y seguir usando la app.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].show()
+  })
+  await expect(page.locator('.sidebar')).toBeVisible()
+})
