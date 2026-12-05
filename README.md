@@ -61,7 +61,7 @@ El contrato completo de endpoints, autenticación, WebSocket y sincronización e
 
 El cliente nativo SwiftUI está en [`ios/`](ios/README.md). Se abre con `ios/MangaReader/MangaReader.xcodeproj` en un Mac con Xcode y se conecta al servidor local usando la URL de la red y el token que muestra la app del PC.
 
-Incluye biblioteca, búsqueda, detalle de manga, lector vertical/horizontal, favoritos, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador; todavía falta probarlo en un iPhone real y contra el servidor en una red local.
+Incluye biblioteca, búsqueda, detalle de manga, lector vertical/horizontal, favoritos, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador; todavía falta probarlo en un iPhone real y contra el servidor en una red local. Si no tienes Mac, el workflow `ios-ipa.yml` genera un `.ipa` sin firmar que se puede instalar con Sideloadly desde Windows (ver [`ios/README.md`](ios/README.md)).
 
 ### Instalación en Windows
 

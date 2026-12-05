@@ -44,6 +44,28 @@ firewall, permite la conexión en redes privadas.
 - Persistencia de la URL, el token y el identificador del dispositivo en
   `UserDefaults`.
 
+## Instalar en un iPhone sin Mac (Sideloadly)
+
+El workflow `.github/workflows/ios-ipa.yml` genera un `.ipa` **sin firmar** en
+GitHub Actions. Se puede firmar con una cuenta de Apple normal desde Windows y
+instalarlo por USB; no hace falta un Mac.
+
+1. En GitHub, abre **Actions → Generar IPA sin firmar → Run workflow**.
+2. Al terminar, descarga el artefacto `MangaReader-unsigned-ipa`.
+3. En Windows instala los controladores de Apple (iTunes clásico descargado de
+   apple.com) y [Sideloadly](https://sideloadly.io/).
+4. Conecta el iPhone por USB y confía en el PC.
+5. Arrastra el `.ipa` a Sideloadly, escribe tu Apple ID y pulsa **Start**.
+6. En el iPhone, activa **Ajustes → Privacidad y seguridad → Modo
+   desarrollador** y reinicia si lo pide.
+7. Confía en el perfil en **Ajustes → General → VPN y gestión de
+   dispositivos**.
+8. Abre la app y permite el acceso a la red local cuando lo pregunte.
+
+Con un Apple ID gratuito la app caduca a los 7 días y hay que volver a
+firmarla. Para uso continuado hace falta una cuenta de desarrollador de pago
+o reinstalar cada semana.
+
 ## Verificación automática
 
 El workflow `.github/workflows/ios-build.yml` compila el esquema `MangaReader`
@@ -53,6 +75,8 @@ en un runner macOS (Xcode 16.4) y lo arranca en un simulador. Comprueba:
 - Instalación y lanzamiento en un iPhone simulado.
 - Que la app sigue en ejecución y que la UI se renderiza (captura subida como
   artefacto).
+- El workflow `ios-ipa.yml` compila para dispositivo (`arm64`, sin firma) y
+  publica un `.ipa` listo para firmar con Sideloadly.
 
 No sustituye una prueba en un iPhone real ni una prueba de red contra el PC.
 
