@@ -6,6 +6,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- Capturas reales de la app de PC en `docs/screenshots/` y guía de instalación del cliente iOS en `docs/instalar-ios.md`.
+
+### Cambiado
+
+- Cada release etiquetado adjunta automáticamente el IPA sin firmar generado por el workflow de iOS.
+
 ## [0.6.0] - 2026-12-06
 
 ### Añadido

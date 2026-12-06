@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   release:
@@ -64,3 +65,9 @@ jobs:
           } else {
             gh release create $tag @assets --title "Manga Reader v$version" --notes-file release-notes.md
           }
+
+      - name: Generar y adjuntar el IPA de iOS
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run ios-ipa.yml --ref "${{ github.ref_name }}"

@@ -19,6 +19,14 @@ Lector de mangas de escritorio, local y sin conexión. Interfaz oscura minimalis
 
 Formatos de página admitidos: JPG, JPEG, PNG y WEBP. Formatos de archivo: CBZ, ZIP y PDF. Los PDF se importan al instante: sus páginas se convierten a imágenes en la caché local a medida que se van leyendo.
 
+## Capturas
+
+![Biblioteca de Manga Reader](docs/screenshots/biblioteca.png)
+
+| Lector vertical | Zoom con Ctrl + rueda | Modo manga |
+| --- | --- | --- |
+| ![Lector vertical](docs/screenshots/lector-vertical.png) | ![Zoom](docs/screenshots/lector-zoom.png) | ![Modo manga](docs/screenshots/lector-manga.png) |
+
 ## Uso
 
 ```bash
@@ -64,14 +72,16 @@ El contrato completo de endpoints, autenticación, WebSocket y sincronización e
 
 El cliente nativo SwiftUI está en [`ios/`](ios/README.md). Se abre con `ios/MangaReader/MangaReader.xcodeproj` en un Mac con Xcode y se conecta al servidor local usando la URL de la red y el token que muestra la app del PC.
 
-Incluye biblioteca con menú lateral por gesto (Biblioteca, Favoritos, Historial, Colecciones y Ajustes), búsqueda, detalle de manga, estados de lectura, lector vertical/manga, favoritos visibles, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador, y también genera el `.ipa` sin firmar que se instala con Sideloadly desde Windows (ver [`ios/README.md`](ios/README.md)).
+Incluye biblioteca con menú lateral por gesto (Biblioteca, Favoritos, Historial, Colecciones y Ajustes), búsqueda, detalle de manga, estados de lectura, lector vertical/manga, favoritos visibles, progreso por WebSocket y escaneo remoto. El workflow de GitHub Actions compila el proyecto y lo arranca en un simulador, y también genera el `.ipa` sin firmar que se adjunta automáticamente a cada release.
+
+**Instalación en el iPhone:** sigue la guía paso a paso [`docs/instalar-ios.md`](docs/instalar-ios.md) (Sideloadly, confianza del certificado y conexión con el servidor del PC).
 
 ### Instalación en Windows
 
 `npm.cmd run dist` genera:
 
-- `dist/Manga-Reader-0.2.0-x64-setup.exe`: instalador con acceso directo.
-- `dist/Manga-Reader-0.2.0-x64-portable.exe`: versión portable sin instalación.
+- `dist/Manga-Reader-0.6.0-x64-setup.exe`: instalador con acceso directo.
+- `dist/Manga-Reader-0.6.0-x64-portable.exe`: versión portable sin instalación.
 
 La compilación no está firmada digitalmente, por lo que Windows puede mostrar un aviso de SmartScreen.
 

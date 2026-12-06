@@ -55,21 +55,23 @@ firewall, permite la conexión en redes privadas.
 
 ## Instalar en un iPhone sin Mac (Sideloadly)
 
-El workflow `.github/workflows/ios-ipa.yml` genera un `.ipa` **sin firmar** en
-GitHub Actions. Se puede firmar con una cuenta de Apple normal desde Windows y
-instalarlo por USB; no hace falta un Mac.
+El workflow `.github/workflows/ios-ipa.yml` genera un `.ipa` **sin firmar** y lo
+adjunta automáticamente a cada release etiquetado. Se puede firmar con una
+cuenta de Apple normal desde Windows e instalar por USB; no hace falta un Mac.
 
-1. En GitHub, abre **Actions → Generar IPA sin firmar → Run workflow**.
-2. Al terminar, descarga el artefacto `MangaReader-unsigned-ipa`.
-3. En Windows instala los controladores de Apple (iTunes clásico descargado de
+**Guía completa paso a paso:** [`../docs/instalar-ios.md`](../docs/instalar-ios.md).
+
+Resumen:
+
+1. Descarga `MangaReader-unsigned.ipa` desde la última
+   [release](https://github.com/DevAldx/lector-de-mangas-local/releases).
+2. En Windows instala los controladores de Apple (iTunes clásico descargado de
    apple.com) y [Sideloadly](https://sideloadly.io/).
-4. Conecta el iPhone por USB y confía en el PC.
-5. Arrastra el `.ipa` a Sideloadly, escribe tu Apple ID y pulsa **Start**.
-6. En el iPhone, activa **Ajustes → Privacidad y seguridad → Modo
-   desarrollador** y reinicia si lo pide.
-7. Confía en el perfil en **Ajustes → General → VPN y gestión de
+3. Conecta el iPhone por USB y confía en el PC.
+4. Arrastra el `.ipa` a Sideloadly, escribe tu Apple ID y pulsa **Start**.
+5. Confía en el perfil en **Ajustes → General → VPN y gestión de
    dispositivos**.
-8. Abre la app y permite el acceso a la red local cuando lo pregunte.
+6. Abre la app y permite el acceso a la red local cuando lo pregunte.
 
 Con un Apple ID gratuito la app caduca a los 7 días y hay que volver a
 firmarla. Para uso continuado hace falta una cuenta de desarrollador de pago
