@@ -6,6 +6,18 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- Zoom en el lector de PC con Ctrl + rueda (50 %–300 %), anclado al punto exacto bajo el cursor y compatible con los modos vertical y manga.
+- Zoom multitáctil en iOS: pellizco de 1x a 4x anclado al gesto, desplazamiento con la imagen ampliada y doble toque para alternar 1x/2.5x.
+- Botón para limpiar la caché de actualizaciones antiguas desde Ajustes, disponible solo en la versión instalada.
+- Icono real de la aplicación en la barra de título.
+- Script `clean:dist` para borrar los artefactos de compilación.
+
+### Corregido
+
+- La medición del ancho de página del modo vertical no se actualizaba al cargar un capítulo, impidiendo redimensionar correctamente al hacer zoom.
+
 ## [0.5.0] - 2026-12-05
 
 ### Añadido
