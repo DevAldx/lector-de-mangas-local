@@ -430,18 +430,43 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
       const next = wheelZoom(current, event.deltaY, event.deltaMode)
       if (next === current) return
       // Se captura la imagen bajo el cursor y la posición relativa (0–1)
-      // dentro de ella: tras el zoom se reubica ese mismo punto.
+      // dentro de ella: tras el zoom se reubica ese mismo punto. Se busca
+      // entre las imágenes del lector porque en los bordes puede haber
+      // superpuestos (zonas de navegación) que oculten el punto bajo el cursor.
       if (!wheelAnchorRef.current) {
-        const image = document
-          .elementFromPoint(event.clientX, event.clientY)
-          ?.closest('img')
-        const rect = image?.getBoundingClientRect()
-        if (image instanceof HTMLImageElement && rect && rect.width > 0 && rect.height > 0) {
+        const scroller = mode === 'vertical' ? vScrollRef.current : hScrollRef.current
+        const images = scroller ? Array.from(scroller.querySelectorAll('img')) : []
+        let chosen: HTMLImageElement | null = null
+        let chosenRect: DOMRect | null = null
+        let best = Infinity
+        for (const image of images) {
+          const rect = image.getBoundingClientRect()
+          if (rect.width <= 0 || rect.height <= 0) continue
+          const inside =
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom
+          if (inside) {
+            chosen = image
+            chosenRect = rect
+            break
+          }
+          const dx = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right)
+          const dy = Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom)
+          const distance = dx * dx + dy * dy
+          if (distance < best) {
+            best = distance
+            chosen = image
+            chosenRect = rect
+          }
+        }
+        if (chosen && chosenRect) {
           wheelAnchorRef.current = {
-            target: image,
+            target: chosen,
             mode,
-            u: (event.clientX - rect.left) / rect.width,
-            v: (event.clientY - rect.top) / rect.height,
+            u: (event.clientX - chosenRect.left) / chosenRect.width,
+            v: (event.clientY - chosenRect.top) / chosenRect.height,
             clientX: event.clientX,
             clientY: event.clientY
           }

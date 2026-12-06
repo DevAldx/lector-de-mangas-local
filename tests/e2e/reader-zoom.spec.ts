@@ -23,14 +23,36 @@ async function wheelZoom(steps: number): Promise<void> {
   await page.keyboard.up('Control')
 }
 
-// Coordenadas relativas (0–1) del punto de la imagen bajo el cursor.
-async function capturePoint(x: number, y: number): Promise<{ u: number; v: number }> {
+type AnchorPoint = { index: number; u: number; v: number }
+
+// Imagen (índice dentro del scroller) y coordenadas relativas (0–1) del punto
+// bajo el cursor. Se busca entre todas las imágenes porque puede haber capas
+// superpuestas (zonas de navegación) encima de la página.
+async function capturePoint(x: number, y: number): Promise<AnchorPoint> {
   const point = await page.evaluate(
     ({ x, y }) => {
-      const image = document.elementFromPoint(x, y)?.closest('img') as HTMLImageElement | null
-      if (!image) return null
-      const rect = image.getBoundingClientRect()
-      return { u: (x - rect.left) / rect.width, v: (y - rect.top) / rect.height }
+      const scroller =
+        document.querySelector('.v-scroll') ?? document.querySelector('.h-scroll')
+      if (!scroller) return null
+      const images = Array.from(scroller.querySelectorAll('img'))
+      let chosen: HTMLImageElement | null = null
+      let best = Infinity
+      let index = -1
+      images.forEach((image, i) => {
+        const rect = image.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return
+        const dx = Math.max(rect.left - x, 0, x - rect.right)
+        const dy = Math.max(rect.top - y, 0, y - rect.bottom)
+        const distance = dx * dx + dy * dy
+        if (distance < best) {
+          best = distance
+          chosen = image
+          index = i
+        }
+      })
+      if (!chosen) return null
+      const rect = (chosen as HTMLImageElement).getBoundingClientRect()
+      return { index, u: (x - rect.left) / rect.width, v: (y - rect.top) / rect.height }
     },
     { x, y }
   )
@@ -38,17 +60,17 @@ async function capturePoint(x: number, y: number): Promise<{ u: number; v: numbe
   return point
 }
 
-// Posición en pantalla del punto (u,v) de la imagen bajo el cursor.
-async function pointOnScreen(x: number, y: number, point: { u: number; v: number }) {
-  return page.evaluate(
-    ({ x, y, u, v }) => {
-      const image = document.elementFromPoint(x, y)?.closest('img') as HTMLImageElement | null
-      if (!image) return null
-      const rect = image.getBoundingClientRect()
-      return { x: rect.left + u * rect.width, y: rect.top + v * rect.height }
-    },
-    { x, y, ...point }
-  )
+// Posición en pantalla del punto (u,v) de la imagen capturada.
+async function pointOnScreen(point: AnchorPoint) {
+  return page.evaluate(({ index, u, v }) => {
+    const scroller = document.querySelector('.v-scroll') ?? document.querySelector('.h-scroll')
+    if (!scroller) return null
+    const images = Array.from(scroller.querySelectorAll('img'))
+    const image = images[index]
+    if (!image) return null
+    const rect = image.getBoundingClientRect()
+    return { x: rect.left + u * rect.width, y: rect.top + v * rect.height }
+  }, point)
 }
 
 test.beforeAll(async () => {
@@ -90,7 +112,7 @@ test('zoom con Ctrl + rueda en modo vertical', async () => {
   // El punto que estaba bajo el cursor sigue bajo el cursor (±3 px).
   await expect
     .poll(async () => {
-      const screen = await pointOnScreen(640, 360, anchorPoint)
+      const screen = await pointOnScreen(anchorPoint)
       if (!screen) return 999
       return Math.max(Math.abs(screen.x - 640), Math.abs(screen.y - 360))
     })
@@ -129,10 +151,21 @@ test('zoom con Ctrl + rueda en modo manga, límites y navegación', async () => 
   await expect(page.locator('.zoom-value')).toHaveText('100%')
 
   // Ampliar: las zonas de navegación desaparecen y no hay cambio de página.
+  const anchorPoint = await capturePoint(640, 360)
   await wheelZoom(-200)
   await expect(page.locator('.zoom-value')).toHaveText('127%')
   await expect(page.locator('.page-counter')).toHaveText('1–2 / 2')
   await expect(page.locator('.h-nav-zone')).toHaveCount(0)
+
+  // El punto que estaba bajo el cursor sigue bajo el cursor (±3 px).
+  await expect
+    .poll(async () => {
+      const screen = await pointOnScreen(anchorPoint)
+      if (!screen) return 999
+      return Math.max(Math.abs(screen.x - 640), Math.abs(screen.y - 360))
+    })
+    .toBeLessThan(3)
+
   await expect
     .poll(() => page.locator('.h-scroll').evaluate((el) => el.scrollTop))
     .toBeGreaterThan(40)
