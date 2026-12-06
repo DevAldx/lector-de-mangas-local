@@ -23,6 +23,34 @@ async function wheelZoom(steps: number): Promise<void> {
   await page.keyboard.up('Control')
 }
 
+// Coordenadas relativas (0–1) del punto de la imagen bajo el cursor.
+async function capturePoint(x: number, y: number): Promise<{ u: number; v: number }> {
+  const point = await page.evaluate(
+    ({ x, y }) => {
+      const image = document.elementFromPoint(x, y)?.closest('img') as HTMLImageElement | null
+      if (!image) return null
+      const rect = image.getBoundingClientRect()
+      return { u: (x - rect.left) / rect.width, v: (y - rect.top) / rect.height }
+    },
+    { x, y }
+  )
+  if (!point) throw new Error('No hay imagen bajo el cursor')
+  return point
+}
+
+// Posición en pantalla del punto (u,v) de la imagen bajo el cursor.
+async function pointOnScreen(x: number, y: number, point: { u: number; v: number }) {
+  return page.evaluate(
+    ({ x, y, u, v }) => {
+      const image = document.elementFromPoint(x, y)?.closest('img') as HTMLImageElement | null
+      if (!image) return null
+      const rect = image.getBoundingClientRect()
+      return { x: rect.left + u * rect.width, y: rect.top + v * rect.height }
+    },
+    { x, y, ...point }
+  )
+}
+
 test.beforeAll(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'mreader-zoom-e2e-'))
   await createFixtures(join(dataDir, 'fixtures'))
@@ -54,11 +82,21 @@ test('zoom con Ctrl + rueda en modo vertical', async () => {
   await expect(page.locator('.zoom-value')).toHaveText('100%')
 
   // Rueda hacia adelante con Ctrl: amplía sin cambiar de página.
+  const anchorPoint = await capturePoint(640, 360)
   await wheelZoom(-240)
   await expect(page.locator('.zoom-value')).toHaveText('133%')
   await expect(page.locator('.page-counter')).toHaveText('1 / 2')
 
-  // El punto bajo el cursor se mantiene: el contenido se desplaza.
+  // El punto que estaba bajo el cursor sigue bajo el cursor (±3 px).
+  await expect
+    .poll(async () => {
+      const screen = await pointOnScreen(640, 360, anchorPoint)
+      if (!screen) return 999
+      return Math.max(Math.abs(screen.x - 640), Math.abs(screen.y - 360))
+    })
+    .toBeLessThan(3)
+
+  // El contenido se desplazó para mantener el anclaje.
   await expect
     .poll(() => page.locator('.v-scroll').evaluate((el) => el.scrollTop))
     .toBeGreaterThan(40)

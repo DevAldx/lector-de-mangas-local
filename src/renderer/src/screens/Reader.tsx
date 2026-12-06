@@ -96,13 +96,14 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
   const vScrollRef = useRef<HTMLDivElement>(null)
   const scrollRaf = useRef(0)
   const zoomRef = useRef(1)
+  const [verticalShift, setVerticalShift] = useState(0)
   const wheelAnchorRef = useRef<{
+    target: HTMLImageElement
     mode: 'vertical' | 'horizontal'
-    relX: number
-    relY: number
-    contentX: number
-    contentY: number
-    zoom: number
+    u: number
+    v: number
+    clientX: number
+    clientY: number
   } | null>(null)
 
   const total = chapter?.pages.length ?? 0
@@ -428,19 +429,22 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
       const current = zoomRef.current
       const next = wheelZoom(current, event.deltaY, event.deltaMode)
       if (next === current) return
-      const scroller = mode === 'vertical' ? vScrollRef.current : hScrollRef.current
-      // Se captura el punto de anclaje solo si no hay uno pendiente: los
-      // eventos de rueda que llegan antes de aplicarse comparten anclaje y
-      // el efecto final aplica la proporción acumulada.
-      if (!wheelAnchorRef.current && scroller) {
-        const rect = scroller.getBoundingClientRect()
-        wheelAnchorRef.current = {
-          mode,
-          relX: event.clientX - rect.left,
-          relY: event.clientY - rect.top,
-          contentX: scroller.scrollLeft + (event.clientX - rect.left),
-          contentY: scroller.scrollTop + (event.clientY - rect.top),
-          zoom: current
+      // Se captura la imagen bajo el cursor y la posición relativa (0–1)
+      // dentro de ella: tras el zoom se reubica ese mismo punto.
+      if (!wheelAnchorRef.current) {
+        const image = document
+          .elementFromPoint(event.clientX, event.clientY)
+          ?.closest('img')
+        const rect = image?.getBoundingClientRect()
+        if (image instanceof HTMLImageElement && rect && rect.width > 0 && rect.height > 0) {
+          wheelAnchorRef.current = {
+            target: image,
+            mode,
+            u: (event.clientX - rect.left) / rect.width,
+            v: (event.clientY - rect.top) / rect.height,
+            clientX: event.clientX,
+            clientY: event.clientY
+          }
         }
       }
       setZoom(next)
@@ -449,22 +453,46 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     return () => window.removeEventListener('wheel', handleWheel)
   }, [mode])
 
-  // Tras reorganizar el layout, desplaza el contenido para que el punto que
-  // estaba bajo el cursor siga estándolo. Se ejecuta en el mismo frame pero
-  // después del reposicionado por cambio de zoom de arriba.
+  // Tras reorganizar el layout, desplaza el contenido para que el punto de la
+  // imagen que estaba bajo el cursor siga exactamente bajo el cursor. Se
+  // ejecuta en el mismo frame pero después del reposicionado de arriba. En
+  // vertical, si el ancho aún cabe y no puede desplazarse, se compensa con un
+  // pequeño desplazamiento visual del bloque de páginas.
   useEffect(() => {
     const anchor = wheelAnchorRef.current
-    if (!anchor || anchor.zoom === zoom) return
+    if (!anchor) return
     const frame = requestAnimationFrame(() => {
       wheelAnchorRef.current = null
       const scroller = anchor.mode === 'vertical' ? vScrollRef.current : hScrollRef.current
-      if (!scroller) return
-      const ratio = zoom / anchor.zoom
-      scroller.scrollTop = anchor.contentY * ratio - anchor.relY
-      scroller.scrollLeft = anchor.contentX * ratio - anchor.relX
+      if (!scroller || !anchor.target.isConnected) return
+      const rect = anchor.target.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const pointX = rect.left + anchor.u * rect.width
+      const pointY = rect.top + anchor.v * rect.height
+      const deltaX = pointX - anchor.clientX
+      const deltaY = pointY - anchor.clientY
+      const beforeLeft = scroller.scrollLeft
+      const beforeTop = scroller.scrollTop
+      scroller.scrollLeft = beforeLeft + deltaX
+      scroller.scrollTop = beforeTop + deltaY
+      const appliedX = scroller.scrollLeft - beforeLeft
+      const residualX = deltaX - appliedX
+      if (anchor.mode === 'vertical' && Math.abs(residualX) > 0.5) {
+        setVerticalShift((value) => value - residualX)
+      }
     })
     return () => cancelAnimationFrame(frame)
   }, [zoom])
+
+  // El desplazamiento residual solo existe mientras hay zoom; al volver al
+  // tamaño original (o cambiar de capítulo/modo) se restablece el centrado.
+  useEffect(() => {
+    if (zoom <= 1.001) setVerticalShift(0)
+  }, [zoom])
+
+  useEffect(() => {
+    setVerticalShift(0)
+  }, [chapterId, mode])
 
   // Reiniciar el desplazamiento horizontal al cambiar de página.
   useLayoutEffect(() => {
@@ -730,7 +758,15 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
             >
               <div
                 className="v-pages"
-                style={verticalPagesWidth ? { width: `${verticalPagesWidth}px` } : undefined}
+                style={
+                  verticalPagesWidth || verticalShift !== 0
+                    ? {
+                        width: verticalPagesWidth ? `${verticalPagesWidth}px` : undefined,
+                        transform:
+                          verticalShift !== 0 ? `translateX(${verticalShift}px)` : undefined
+                      }
+                    : undefined
+                }
               >
                 {chapter.pages.map((item, index) => (
                   <div className="v-page" data-page-index={index} key={index}>
