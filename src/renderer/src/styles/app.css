@@ -32,8 +32,11 @@
   color: var(--text-secondary);
 }
 
-.titlebar-brand svg {
-  color: var(--accent);
+.titlebar-brand img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
 }
 
 .titlebar-controls {

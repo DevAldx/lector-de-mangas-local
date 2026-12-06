@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../shared/types'
+import { clearUpdaterCache as removeUpdaterCache, getUpdaterCacheDir } from './updater-cache'
 
 const RELEASES_URL = 'https://github.com/DevAldx/lector-de-mangas-local/releases'
 const AUTO_CHECK_DELAY_MS = 5000
@@ -46,6 +47,13 @@ function friendlyError(error: unknown): string {
 
 export function getUpdateState(): UpdateState {
   return state
+}
+
+export async function clearUpdateCache(): Promise<void> {
+  if (!app.isPackaged || isPortable()) {
+    throw new Error('La limpieza de actualizaciones solo está disponible en la versión instalada.')
+  }
+  await removeUpdaterCache(getUpdaterCacheDir(), state.status)
 }
 
 export function initializeUpdater(): void {

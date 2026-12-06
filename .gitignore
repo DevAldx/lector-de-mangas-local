@@ -11,3 +11,4 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 ios/**/build/
+local.properties

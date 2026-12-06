@@ -40,6 +40,7 @@ export interface MangaAPI {
   getUpdateState(): Promise<UpdateState>
   checkForUpdates(): Promise<UpdateState>
   downloadUpdate(): Promise<UpdateState>
+  clearUpdateCache(): Promise<void>
   installUpdate(): void
   openReleasesPage(): Promise<void>
   onUpdateState(callback: (state: UpdateState) => void): () => void

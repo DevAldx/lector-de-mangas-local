@@ -33,6 +33,7 @@ const api: MangaAPI = {
   getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  clearUpdateCache: () => ipcRenderer.invoke('updater:clear-cache'),
   installUpdate: () => ipcRenderer.send('updater:install'),
   openReleasesPage: () => ipcRenderer.invoke('updater:open-releases'),
   onUpdateState: (callback) => {

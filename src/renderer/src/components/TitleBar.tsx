@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { BookOpen, Copy, Minus, Square, X } from 'lucide-react'
+import { Copy, Minus, Square, X } from 'lucide-react'
+import appIcon from '../../../../build/icon.png'
 
 export function TitleBar(): ReactElement {
   const [maximized, setMaximized] = useState(false)
@@ -29,7 +30,7 @@ export function TitleBar(): ReactElement {
       }}
     >
       <div className="titlebar-brand">
-        <BookOpen size={14} strokeWidth={2.1} />
+        <img src={appIcon} alt="" aria-hidden="true" />
         <span>Manga Reader</span>
       </div>
       <div className="titlebar-controls">

@@ -12,6 +12,7 @@ import { LibraryStore } from './library/store'
 import type { LibraryServer } from './server'
 import {
   checkForUpdates,
+  clearUpdateCache,
   downloadUpdate,
   getUpdateState,
   installUpdate,
@@ -235,6 +236,8 @@ export function registerIpc(
   ipcMain.handle('updater:check', () => checkForUpdates())
 
   ipcMain.handle('updater:download', () => downloadUpdate())
+
+  ipcMain.handle('updater:clear-cache', () => clearUpdateCache())
 
   ipcMain.on('updater:install', () => installUpdate())
 

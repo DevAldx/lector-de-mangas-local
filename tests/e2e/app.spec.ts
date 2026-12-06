@@ -54,6 +54,12 @@ test('flujo completo de biblioteca y lectura', async ({}, testInfo) => {
 
   await launch()
   await expect(page.locator('.titlebar')).toContainText('Manga Reader')
+  await expect(page.locator('.titlebar-brand img')).toBeVisible()
+  await expect
+    .poll(() =>
+      page.locator('.titlebar-brand img').evaluate((image: HTMLImageElement) => image.naturalWidth > 0)
+    )
+    .toBe(true)
   await expect(page.getByRole('heading', { name: 'Biblioteca', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Tu biblioteca está vacía' })).toBeVisible()
 

@@ -17,7 +17,8 @@ import {
   Rows3,
   ScanLine,
   Server,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react'
 import { ACCENT_PRESETS } from '../../../shared/api'
 import type { UpdateState } from '../../../shared/types'
@@ -71,6 +72,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
   const { info, update, check, download, install, openReleases } = useUpdates()
   const [portDraft, setPortDraft] = useState('')
   const [showToken, setShowToken] = useState(false)
+  const [clearingUpdateCache, setClearingUpdateCache] = useState(false)
 
   const serverState = server.state
   const serverRunning = serverState?.status === 'running'
@@ -86,6 +88,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
   const version = update?.currentVersion ?? info?.version ?? null
   const busy = status === 'checking' || status === 'downloading'
   const canCheck = status === 'idle' || status === 'not-available' || status === 'error'
+  const canClearUpdateCache = Boolean(update && !update.portable && status !== 'disabled')
 
   const applyPort = (): void => {
     const nextPort = Number(portDraft)
@@ -102,6 +105,21 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
       .writeText(serverState.token)
       .then(() => showToast('Token copiado.', 'success'))
       .catch(() => showToast('No se pudo copiar el token.', 'error'))
+  }
+
+  const clearOldUpdateCache = async (): Promise<void> => {
+    setClearingUpdateCache(true)
+    try {
+      await window.mangaAPI.clearUpdateCache()
+      showToast('Caché de actualizaciones antiguas eliminada.', 'success')
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : 'No se pudo limpiar la caché de actualizaciones.',
+        'error'
+      )
+    } finally {
+      setClearingUpdateCache(false)
+    }
   }
 
   return (
@@ -379,6 +397,29 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
             Ver versiones
           </button>
         </div>
+
+        {canClearUpdateCache ? (
+          <>
+            <div className="update-actions">
+              <button
+                className="button button-secondary"
+                onClick={() => void clearOldUpdateCache()}
+                disabled={clearingUpdateCache || busy || status === 'downloaded'}
+              >
+                {clearingUpdateCache ? (
+                  <span className="spinner spinner-small" aria-hidden="true" />
+                ) : (
+                  <Trash2 size={14} />
+                )}
+                Limpiar caché de actualizaciones
+              </button>
+            </div>
+            <p className="settings-hint" style={{ margin: '8px 0 0' }}>
+              Borra instaladores antiguos y temporales, pero no tus mangas ni sus páginas. No está
+              disponible mientras una actualización está descargándose o lista para instalarse.
+            </p>
+          </>
+        ) : null}
       </section>
 
       <section className="settings-section">

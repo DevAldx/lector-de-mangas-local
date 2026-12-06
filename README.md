@@ -39,6 +39,7 @@ En PowerShell este proyecto usa `npm.cmd` para evitar las restricciones de ejecu
 | `npm.cmd test` | Ejecuta las pruebas unitarias con Vitest. |
 | `npm.cmd run test:e2e` | Ejecuta la prueba de interfaz con Playwright. |
 | `npm.cmd run dist` | Genera el instalador NSIS y la versión portable en `dist/`. |
+| `npm.cmd run clean:dist` | Borra la carpeta de artefactos generados `dist/` para liberar espacio antes de compilar. |
 | `npm.cmd run release:patch` | Publica un parche: mueve `[Unreleased]`, sube la versión, crea commit y etiqueta. |
 | `npm.cmd run release:minor` | Publica una versión menor con el mismo flujo. |
 | `npm.cmd run release:major` | Publica una versión mayor con el mismo flujo. |

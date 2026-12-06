@@ -2,10 +2,14 @@ appId: com.local.mangareader
 productName: Manga Reader
 directories:
   output: dist
+electronLanguages:
+  - en-US
+  - es
 files:
   - out/**/*
   - build/icon.png
   - package.json
+  - '!node_modules/pdfjs-dist/**/*.map'
 asar: true
 asarUnpack:
   - node_modules/pdfjs-dist/**/*
