@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Añadido
 
 - Zoom en el lector de PC con Ctrl + rueda (50 %–300 %), anclado al punto exacto bajo el cursor y compatible con los modos vertical y manga.
