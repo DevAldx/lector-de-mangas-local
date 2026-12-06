@@ -42,8 +42,11 @@ firewall, permite la conexión en redes privadas.
   continuar leyendo.
 - Ajustes por categorías: lectura, apariencia, conexión, servidor, biblioteca y
   dispositivo.
-- Lector vertical y horizontal con controles para cambiar de página. Todavía
-  no hay zoom por pellizco.
+- Lector vertical y horizontal con controles para cambiar de página.
+- Zoom multitáctil en el lector: pellizco con dos dedos (1x–4x) en tiempo real
+  y centrado en el punto del gesto, desplazamiento de la página ampliada,
+  doble toque para acercar al punto tocado o volver al tamaño original. El
+  zoom no interfiere con el cambio de página ni con el desplazamiento vertical.
 - Guardado de progreso en el servidor con `updatedAt` y `deviceId`.
 - WebSocket con reconexión y eventos `hello`, `progress` y `library`.
 - Escaneo remoto de la biblioteca desde Ajustes.

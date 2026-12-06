@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ReaderView: View {
     @EnvironmentObject private var library: LibraryStore
@@ -106,12 +107,19 @@ struct ReaderView: View {
         }
     }
 
+    @ViewBuilder
     private func pageView(_ content: ChapterContent, index: Int) -> some View {
-        PageImageView(
-            url: library.pageURL(mangaId: mangaId, chapterId: chapterId, index: index),
-            aspectRatio: CGFloat(content.pages[index].aspectRatio)
+        let aspectRatio = CGFloat(content.pages[index].aspectRatio)
+        let page = PageImageView(
+            url: library.pageURL(mangaId: mangaId, chapterId: chapterId, index: index)
         )
-        .frame(maxWidth: .infinity, maxHeight: readingMode == .horizontal ? .infinity : nil)
+        if readingMode == .vertical {
+            page
+                .frame(maxWidth: .infinity)
+                .aspectRatio(aspectRatio, contentMode: .fit)
+        } else {
+            page.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     private func controls(_ content: ChapterContent) -> some View {
@@ -277,39 +285,294 @@ struct ReaderView: View {
     }
 }
 
-private struct PageImageView: View {
-    let url: URL?
-    let aspectRatio: CGFloat
+private final class ZoomScrollView: UIScrollView {
+    var layoutHandler: ((ZoomScrollView) -> Void)?
 
-    var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeInOut(duration: 0.15))) { phase in
-            switch phase {
-            case let .success(image):
-                image
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .failure:
-                VStack(spacing: 8) {
-                    Image(systemName: "photo.badge.exclamationmark")
-                        .font(.title)
-                    Text("No se pudo cargar esta página")
-                        .font(.caption)
-                }
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(maxWidth: .infinity)
-                .aspectRatio(aspectRatio, contentMode: .fit)
-            case .empty:
-                ZStack {
-                    Color.black
-                    ProgressView().tint(.white.opacity(0.7))
-                }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(aspectRatio, contentMode: .fit)
-            @unknown default:
-                Color.black
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutHandler?(self)
+    }
+}
+
+private struct PageImageView: UIViewRepresentable {
+    let url: URL?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> ZoomScrollView {
+        let scrollView = ZoomScrollView()
+        scrollView.backgroundColor = .black
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.minimumZoomScale = 1
+        scrollView.maximumZoomScale = 4
+        scrollView.bouncesZoom = true
+        scrollView.panGestureRecognizer.isEnabled = false
+
+        let imageView = UIImageView()
+        imageView.backgroundColor = .black
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = false
+        scrollView.addSubview(imageView)
+
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.color = .white.withAlphaComponent(0.7)
+        spinner.startAnimating()
+        scrollView.addSubview(spinner)
+
+        let errorLabel = UILabel()
+        errorLabel.text = "No se pudo cargar esta página"
+        errorLabel.font = .systemFont(ofSize: 14)
+        errorLabel.textColor = .white.withAlphaComponent(0.6)
+        errorLabel.textAlignment = .center
+        errorLabel.numberOfLines = 0
+        errorLabel.isHidden = true
+        scrollView.addSubview(errorLabel)
+
+        let coordinator = context.coordinator
+        coordinator.attach(
+            scrollView: scrollView,
+            imageView: imageView,
+            spinner: spinner,
+            errorLabel: errorLabel
+        )
+        scrollView.layoutHandler = { [weak coordinator] scrollView in
+            coordinator?.layout(scrollView)
+        }
+
+        let doubleTapGesture = UITapGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handleDoubleTap(_:))
+        )
+        doubleTapGesture.numberOfTapsRequired = 2
+        doubleTapGesture.cancelsTouchesInView = false
+        scrollView.addGestureRecognizer(doubleTapGesture)
+
+        return scrollView
+    }
+
+    func updateUIView(_ scrollView: ZoomScrollView, context: Context) {
+        context.coordinator.loadImage(from: url)
+    }
+
+    static func dismantleUIView(_ scrollView: ZoomScrollView, coordinator: Coordinator) {
+        coordinator.cancelLoading()
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        private final class ParentPanState {
+            weak var scrollView: UIScrollView?
+            let wasEnabled: Bool
+
+            init(scrollView: UIScrollView) {
+                self.scrollView = scrollView
+                wasEnabled = scrollView.panGestureRecognizer.isEnabled
             }
         }
-        .frame(maxWidth: .infinity)
+
+        private weak var scrollView: ZoomScrollView?
+        private weak var imageView: UIImageView?
+        private weak var spinner: UIActivityIndicatorView?
+        private weak var errorLabel: UILabel?
+        private var requestedURL: URL?
+        private var hasRequestedURL = false
+        private var imageBounds: CGSize = .zero
+        private var imageTask: URLSessionDataTask?
+        private var parentPanStates: [ParentPanState] = []
+        private var isPinchActive = false
+
+        func attach(
+            scrollView: ZoomScrollView,
+            imageView: UIImageView,
+            spinner: UIActivityIndicatorView,
+            errorLabel: UILabel
+        ) {
+            self.scrollView = scrollView
+            self.imageView = imageView
+            self.spinner = spinner
+            self.errorLabel = errorLabel
+            scrollView.delegate = self
+        }
+
+        func loadImage(from url: URL?) {
+            guard !hasRequestedURL || requestedURL != url else { return }
+            hasRequestedURL = true
+            requestedURL = url
+            imageTask?.cancel()
+            imageTask = nil
+            imageBounds = .zero
+            imageView?.image = nil
+            errorLabel?.isHidden = true
+            spinner?.startAnimating()
+            scrollView?.setZoomScale(1, animated: false)
+            scrollView?.contentSize = .zero
+
+            guard let url else {
+                showLoadError()
+                return
+            }
+
+            imageTask = URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
+                let image = error == nil ? data.flatMap { UIImage(data: $0) } : nil
+                DispatchQueue.main.async {
+                    guard let self, self.requestedURL == url else { return }
+                    self.imageTask = nil
+                    guard let image else {
+                        self.showLoadError()
+                        return
+                    }
+                    self.spinner?.stopAnimating()
+                    self.errorLabel?.isHidden = true
+                    self.imageView?.image = image
+                    self.scrollView?.setNeedsLayout()
+                    self.scrollView?.layoutIfNeeded()
+                }
+            }
+            imageTask?.resume()
+        }
+
+        func layout(_ scrollView: ZoomScrollView) {
+            refreshParentPans(in: scrollView)
+            spinner?.center = CGPoint(x: scrollView.bounds.midX, y: scrollView.bounds.midY)
+            errorLabel?.frame = scrollView.bounds.insetBy(dx: 24, dy: 24)
+
+            guard
+                let image = imageView?.image,
+                scrollView.bounds.width > 0,
+                scrollView.bounds.height > 0
+            else { return }
+
+            if imageBounds != scrollView.bounds.size {
+                let previousZoom = min(max(scrollView.zoomScale, 1), scrollView.maximumZoomScale)
+                scrollView.setZoomScale(1, animated: false)
+
+                let fitScale = min(
+                    scrollView.bounds.width / image.size.width,
+                    scrollView.bounds.height / image.size.height
+                )
+                let fittedSize = CGSize(
+                    width: image.size.width * fitScale,
+                    height: image.size.height * fitScale
+                )
+                imageView?.frame = CGRect(origin: .zero, size: fittedSize)
+                scrollView.contentSize = fittedSize
+                imageBounds = scrollView.bounds.size
+                if previousZoom > 1 {
+                    scrollView.setZoomScale(previousZoom, animated: false)
+                }
+            }
+
+            centerImage(in: scrollView)
+            updatePanAvailability(in: scrollView)
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            imageView
+        }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            isPinchActive = true
+            if let zoomScrollView = scrollView as? ZoomScrollView {
+                refreshParentPans(in: zoomScrollView)
+            }
+            setParentPanning(false)
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            centerImage(in: scrollView)
+            updatePanAvailability(in: scrollView)
+        }
+
+        func scrollViewDidEndZooming(
+            _ scrollView: UIScrollView,
+            with view: UIView?,
+            atScale scale: CGFloat
+        ) {
+            isPinchActive = false
+            centerImage(in: scrollView)
+            updatePanAvailability(in: scrollView)
+        }
+
+        /// Doble toque: si hay zoom, vuelve al tamaño original; si no, acerca
+        /// centrando el punto tocado (el mismo punto de enfoque del pellizco).
+        @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+            guard let scrollView, let imageView else { return }
+            if scrollView.zoomScale > scrollView.minimumZoomScale + 0.01 {
+                scrollView.setZoomScale(scrollView.minimumZoomScale, animated: true)
+                return
+            }
+
+            let fittedWidth = imageView.bounds.width
+            let fittedHeight = imageView.bounds.height
+            guard fittedWidth > 0, fittedHeight > 0 else { return }
+
+            let targetScale = min(2.5, scrollView.maximumZoomScale)
+            let rectWidth = scrollView.bounds.width / targetScale
+            let rectHeight = scrollView.bounds.height / targetScale
+            let tapPoint = gesture.location(in: imageView)
+            let origin = CGPoint(
+                x: min(max(tapPoint.x - rectWidth / 2, 0), max(fittedWidth - rectWidth, 0)),
+                y: min(max(tapPoint.y - rectHeight / 2, 0), max(fittedHeight - rectHeight, 0))
+            )
+            scrollView.zoom(
+                to: CGRect(origin: origin, size: CGSize(width: rectWidth, height: rectHeight)),
+                animated: true
+            )
+        }
+
+        func cancelLoading() {
+            imageTask?.cancel()
+            imageTask = nil
+            setParentPanning(true)
+        }
+
+        private func refreshParentPans(in scrollView: ZoomScrollView) {
+            guard parentPanStates.isEmpty else { return }
+            var ancestor = scrollView.superview
+            while let view = ancestor {
+                if let parentScrollView = view as? UIScrollView, parentScrollView !== scrollView {
+                    parentPanStates.append(ParentPanState(scrollView: parentScrollView))
+                }
+                ancestor = view.superview
+            }
+        }
+
+        private func setParentPanning(_ enabled: Bool) {
+            for state in parentPanStates {
+                guard let parentScrollView = state.scrollView else { continue }
+                parentScrollView.panGestureRecognizer.isEnabled = enabled ? state.wasEnabled : false
+            }
+        }
+
+        private func centerImage(in scrollView: UIScrollView) {
+            let contentSize = scrollView.contentSize
+            let horizontalInset = max((scrollView.bounds.width - contentSize.width) / 2, 0)
+            let verticalInset = max((scrollView.bounds.height - contentSize.height) / 2, 0)
+            let contentInset = UIEdgeInsets(
+                top: verticalInset,
+                left: horizontalInset,
+                bottom: verticalInset,
+                right: horizontalInset
+            )
+            if !UIEdgeInsetsEqualToEdgeInsets(scrollView.contentInset, contentInset) {
+                scrollView.contentInset = contentInset
+            }
+        }
+
+        private func updatePanAvailability(in scrollView: UIScrollView) {
+            let canPan = scrollView.zoomScale > scrollView.minimumZoomScale + 0.01
+            if scrollView.panGestureRecognizer.isEnabled != canPan {
+                scrollView.panGestureRecognizer.isEnabled = canPan
+            }
+            setParentPanning(!canPan && !isPinchActive)
+        }
+
+        private func showLoadError() {
+            spinner?.stopAnimating()
+            errorLabel?.isHidden = false
+        }
     }
 }
