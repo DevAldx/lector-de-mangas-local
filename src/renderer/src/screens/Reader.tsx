@@ -25,6 +25,7 @@ import {
 import type { ChapterContent, Manga } from '../../../shared/types'
 import { clamp, formatPageRange } from '../lib/format'
 import { errorMessage } from '../lib/errors'
+import { ZOOM_MAX, ZOOM_MIN, stepZoom, wheelZoom } from '../lib/zoom'
 import { useLibrary } from '../state/LibraryProvider'
 import { useToast } from '../state/ToastProvider'
 import type { ReaderTarget } from '../types'
@@ -36,9 +37,6 @@ interface ReaderProps {
   onFullscreenChange: (fullscreen: boolean) => void
 }
 
-const ZOOM_MIN = 0.5
-const ZOOM_MAX = 3
-const ZOOM_STEP = 0.1
 const UI_HIDE_DELAY = 2600
 const PAGE_FLIP_MS = 480
 
@@ -97,6 +95,15 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
   const hScrollRef = useRef<HTMLDivElement>(null)
   const vScrollRef = useRef<HTMLDivElement>(null)
   const scrollRaf = useRef(0)
+  const zoomRef = useRef(1)
+  const wheelAnchorRef = useRef<{
+    mode: 'vertical' | 'horizontal'
+    relX: number
+    relY: number
+    contentX: number
+    contentY: number
+    zoom: number
+  } | null>(null)
 
   const total = chapter?.pages.length ?? 0
 
@@ -256,6 +263,9 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     return () => observer.disconnect()
   }, [])
 
+  // Al cargar el capítulo el scroller vertical aún no existe, por eso la
+  // medición también depende de `chapter`: sin esto el zoom nunca cambia el
+  // ancho de las páginas en modo vertical.
   useLayoutEffect(() => {
     if (mode !== 'vertical') return
     const element = vScrollRef.current
@@ -265,7 +275,7 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     const observer = new ResizeObserver(update)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [mode])
+  }, [mode, chapter])
 
   const isSpread = mode === 'horizontal' && total > 1
 
@@ -350,11 +360,11 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
   }, [isSpread, mode, page, previousChapterId, switchChapter])
 
   const zoomIn = useCallback(() => {
-    setZoom((value) => Math.min(ZOOM_MAX, Math.round((value + ZOOM_STEP) * 10) / 10))
+    setZoom((value) => stepZoom(value, 1))
   }, [])
 
   const zoomOut = useCallback(() => {
-    setZoom((value) => Math.max(ZOOM_MIN, Math.round((value - ZOOM_STEP) * 10) / 10))
+    setZoom((value) => stepZoom(value, -1))
   }, [])
 
   const scrollToPage = useCallback((index: number, smooth = false) => {
@@ -401,6 +411,60 @@ export function Reader({ manga, target, onClose, onFullscreenChange }: ReaderPro
     return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom, mode, scrollToPage])
+
+  /* ---------- Zoom con Ctrl + rueda ---------- */
+
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
+
+  // Ctrl + rueda amplía/reduce de forma gradual. Sin Ctrl la rueda conserva
+  // su comportamiento (scroll vertical, selectores, etc.). preventDefault
+  // evita el zoom nativo de Chromium/Electron sobre toda la ventana.
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      const current = zoomRef.current
+      const next = wheelZoom(current, event.deltaY, event.deltaMode)
+      if (next === current) return
+      const scroller = mode === 'vertical' ? vScrollRef.current : hScrollRef.current
+      // Se captura el punto de anclaje solo si no hay uno pendiente: los
+      // eventos de rueda que llegan antes de aplicarse comparten anclaje y
+      // el efecto final aplica la proporción acumulada.
+      if (!wheelAnchorRef.current && scroller) {
+        const rect = scroller.getBoundingClientRect()
+        wheelAnchorRef.current = {
+          mode,
+          relX: event.clientX - rect.left,
+          relY: event.clientY - rect.top,
+          contentX: scroller.scrollLeft + (event.clientX - rect.left),
+          contentY: scroller.scrollTop + (event.clientY - rect.top),
+          zoom: current
+        }
+      }
+      setZoom(next)
+    }
+    window.addEventListener('wheel', handleWheel, { passive: false })
+    return () => window.removeEventListener('wheel', handleWheel)
+  }, [mode])
+
+  // Tras reorganizar el layout, desplaza el contenido para que el punto que
+  // estaba bajo el cursor siga estándolo. Se ejecuta en el mismo frame pero
+  // después del reposicionado por cambio de zoom de arriba.
+  useEffect(() => {
+    const anchor = wheelAnchorRef.current
+    if (!anchor || anchor.zoom === zoom) return
+    const frame = requestAnimationFrame(() => {
+      wheelAnchorRef.current = null
+      const scroller = anchor.mode === 'vertical' ? vScrollRef.current : hScrollRef.current
+      if (!scroller) return
+      const ratio = zoom / anchor.zoom
+      scroller.scrollTop = anchor.contentY * ratio - anchor.relY
+      scroller.scrollLeft = anchor.contentX * ratio - anchor.relX
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [zoom])
 
   // Reiniciar el desplazamiento horizontal al cambiar de página.
   useLayoutEffect(() => {
