@@ -167,17 +167,20 @@ export class LibraryServer {
   }
 
   getState(): ServerState {
+    const { urls, tailscaleUrl, tailscaleActive } = this.urls()
     return {
       status: this.status,
       enabled: this.config.enabled,
       port: this.config.port,
-      urls: this.status === 'running' ? this.urls() : [],
+      urls: this.status === 'running' ? urls : [],
       clients: this.clients.size,
       error: this.error,
       libraryRoot: this.config.libraryRoot,
       autoScan: this.config.autoScan,
       token: this.config.token,
-      deviceId: this.config.deviceId
+      deviceId: this.config.deviceId,
+      tailscaleUrl: this.status === 'running' ? tailscaleUrl : null,
+      tailscaleActive: this.status === 'running' ? tailscaleActive : false
     }
   }
 
@@ -344,16 +347,29 @@ export class LibraryServer {
     }
   }
 
-  private urls(): string[] {
+  private urls(): { urls: string[]; tailscaleUrl: string | null; tailscaleActive: boolean } {
     const urls = new Set<string>([`http://localhost:${this.config.port}`])
+    let tailscaleUrl: string | null = null
     for (const entries of Object.values(networkInterfaces())) {
       for (const entry of entries ?? []) {
         if (entry.family === 'IPv4' && !entry.internal) {
-          urls.add(`http://${entry.address}:${this.config.port}`)
+          const url = `http://${entry.address}:${this.config.port}`
+          urls.add(url)
+          // Tailscale usa rango 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
+          if (this.isTailscaleIP(entry.address)) {
+            tailscaleUrl = url
+          }
         }
       }
     }
-    return [...urls]
+    return { urls: [...urls], tailscaleUrl, tailscaleActive: !!tailscaleUrl }
+  }
+
+  private isTailscaleIP(ip: string): boolean {
+    // Tailscale: 100.64.0.0/10 → 100.64.0.0 a 100.127.255.255
+    const parts = ip.split('.').map(Number)
+    if (parts.length !== 4) return false
+    return parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127
   }
 
   private async openHttp(): Promise<void> {

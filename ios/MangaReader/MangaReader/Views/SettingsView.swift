@@ -77,13 +77,56 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                if library.tailscaleActive, let url = library.tailscaleUrl {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "shield.checkered")
+                                .foregroundStyle(.green)
+                            Text("Tailscale activo")
+                                .fontWeight(.medium)
+                            Spacer()
+                        }
+                        Text(url)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Text("Funciona en datos móviles y cualquier red")
+                            .font(.caption2)
+                            .foregroundStyle(.green)
+                    }
+                    .padding(.vertical, 4)
+                }
             } header: {
                 Text("Conexión")
             } footer: {
-                Text("La dirección y el token aparecen en la app del PC: Ajustes → Servidor local.")
+                Text("La dirección y el token aparecen en la app del PC: Ajustes → Servidor local. Si Tailscale está activo, la app lo usa automáticamente.")
             }
 
             Section("Servidor") {
+                // Si hay Tailscale, ofrecer usarlo automáticamente
+                if library.tailscaleActive, let tsUrl = library.tailscaleUrl {
+                    Button {
+                        urlText = tsUrl
+                    } label: {
+                        HStack {
+                            Image(systemName: "shield.checkered")
+                                .foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Usar Tailscale")
+                                    .fontWeight(.medium)
+                                Text(tsUrl)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.right.circle")
+                                .foregroundStyle(.green)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 TextField("http://192.168.1.20:47821", text: $urlText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -120,6 +163,10 @@ struct SettingsView: View {
                         Text(library.status.isConnected ? "Volver a conectar" : "Conectar")
                             .fontWeight(.semibold)
                         Spacer()
+                        if library.tailscaleActive {
+                            Image(systemName: "shield.checkered")
+                                .foregroundStyle(.green)
+                        }
                     }
                 }
                 .disabled(isWorking || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

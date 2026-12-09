@@ -186,6 +186,8 @@ struct LibraryState: Codable, Equatable {
     var collections: [MangaCollection]
     var history: [HistoryEntry]
     var settings: ReaderSettings
+    var tailscaleUrl: String?
+    var tailscaleActive: Bool = false
 }
 
 struct PageMeta: Codable, Hashable {

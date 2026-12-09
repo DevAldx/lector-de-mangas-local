@@ -10,6 +10,7 @@ import {
   EyeOff,
   FolderOpen,
   GalleryHorizontal,
+  Globe,
   KeyRound,
   Power,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   Rows3,
   ScanLine,
   Server,
+  ShieldCheck,
   Sparkles,
   Trash2
 } from 'lucide-react'
@@ -239,13 +241,29 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactElement {
 
         {serverRunning && serverState ? (
           <div className="server-urls">
-            {serverState.urls.map((url) => (
-              <code key={url} className="server-url">
-                {url}
-              </code>
-            ))}
+            {serverState.tailscaleActive && serverState.tailscaleUrl && (
+              <div className="server-url-tailscale">
+                <code className="server-url server-url--tailscale">
+                  <ShieldCheck size={12} />
+                  {serverState.tailscaleUrl}
+                </code>
+                <span className="settings-hint">
+                  <Globe size={12} /> Tailscale activo — funciona en datos móviles / cualquier red
+                </span>
+              </div>
+            )}
+            <div className="server-urls-local">
+              {serverState.urls
+                .filter((url) => !serverState.tailscaleUrl || !url.startsWith(serverState.tailscaleUrl))
+                .map((url) => (
+                  <code key={url} className="server-url">
+                    {url}
+                  </code>
+                ))}
+            </div>
             <span className="settings-hint" style={{ margin: 0 }}>
               {serverState.clients} dispositivo(s) conectado(s)
+              {serverState.tailscaleActive && ' · Tailscale: conectado'}
             </span>
           </div>
         ) : null}

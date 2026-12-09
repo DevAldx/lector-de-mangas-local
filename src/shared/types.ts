@@ -111,6 +111,8 @@ export interface ServerState {
   autoScan: boolean
   token: string
   deviceId: string
+  tailscaleUrl: string | null
+  tailscaleActive: boolean
 }
 
 export interface LibraryScanReport {

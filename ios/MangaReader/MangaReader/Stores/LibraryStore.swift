@@ -31,6 +31,8 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var configuration: ServerConfiguration?
     @Published private(set) var status: ConnectionStatus = .disconnected
     @Published private(set) var serverDetails: ServerDetails?
+    @Published private(set) var tailscaleUrl: String?
+    @Published private(set) var tailscaleActive = false
     @Published var errorMessage: String?
 
     private var client: ServerClient?
@@ -43,6 +45,17 @@ final class LibraryStore: ObservableObject {
 
     init() {
         configuration = ServerConfiguration.load()
+    }
+
+    // Devuelve la mejor URL disponible: Tailscale > LAN
+    var preferredURL: String? {
+        if tailscaleActive, let url = tailscaleUrl { return url }
+        return serverDetails?.name != nil ? configuration?.baseURL : nil
+    }
+
+    // Indica si la conexión actual usa Tailscale
+    var isUsingTailscale: Bool {
+        tailscaleActive && tailscaleUrl != nil
     }
 
     var mangas: [Manga] {
@@ -203,6 +216,9 @@ final class LibraryStore: ObservableObject {
             let library = try await stateRequest
             serverDetails = ServerDetails(name: health.name, version: health.version)
             self.state = library
+            // Actualizar info de Tailscale desde el estado del servidor
+            self.tailscaleUrl = library.tailscaleUrl
+            self.tailscaleActive = library.tailscaleActive
             self.client = client
             status = .connected
             shouldReconnect = true
@@ -279,12 +295,16 @@ final class LibraryStore: ObservableObject {
         switch event {
         case let .hello(state, server):
             self.state = state
+            self.tailscaleUrl = state.tailscaleUrl
+            self.tailscaleActive = state.tailscaleActive
             serverDetails = server
             status = .connected
             shouldReconnect = true
             reconnectAttempt = 0
         case let .library(state):
             self.state = state
+            self.tailscaleUrl = state.tailscaleUrl
+            self.tailscaleActive = state.tailscaleActive
         case let .progress(update):
             if update.applied != false {
                 merge(update)
