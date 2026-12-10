@@ -6,6 +6,24 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
+### Añadido
+
+- Soporte nativo **Tailscale** en PC e iOS: detección automática de IP `100.x.x.x`, badge verde en UI, uso prioritario sobre LAN.
+- iOS: excepción ATS para red Tailscale (`100.64.0.0/10`) permitiendo conexiones HTTP sin error "requires secure connection".
+- iOS: versión visible en Ajustes (`CFBundleShortVersionString` / `CFBundleVersion`).
+- iOS: botón "Usar Tailscale" que autocompleta la URL y badge verde "Tailscale activo".
+- PC: detección automática de IP Tailscale (`100.64.0.0/10`) aunque la interfaz sea marcada como `internal` por Node.js.
+- Endpoint `/api/state` incluye `tailscaleUrl` y `tailscaleActive` para que iOS pueda usar Tailscale prioritario.
+- Workflow de release adjunta automáticamente el IPA de iOS a cada release.
+
+### Corregido
+
+- iOS: error "App Transport Security requires secure connection" al conectar vía Tailscale (HTTP).
+- iOS: error "could not read response from server" por campos faltantes `tailscaleUrl` / `tailscaleActive` en `/api/state`.
+- PC: detección de IP Tailscale funcionando aunque Node.js marque la interfaz como `internal`.
+
 ## [0.6.1] - 2026-12-09
 
 ### Añadido
