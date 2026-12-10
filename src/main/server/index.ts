@@ -624,7 +624,13 @@ export class LibraryServer {
   }
 
   private rewriteState(state: LibraryState): LibraryState {
-    return { ...state, mangas: state.mangas.map((manga) => this.rewriteManga(manga)) }
+    const { tailscaleUrl, tailscaleActive } = this.urls()
+    return {
+      ...state,
+      mangas: state.mangas.map((manga) => this.rewriteManga(manga)),
+      tailscaleUrl,
+      tailscaleActive
+    }
   }
 
   private rewriteUpdate(update: ProgressUpdate): ProgressUpdate {

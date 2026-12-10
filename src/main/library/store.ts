@@ -242,7 +242,9 @@ export class LibraryStore {
         mangaIds: [...collection.mangaIds]
       })),
       history: this.state.history.map((entry) => ({ ...entry })),
-      settings: { ...this.state.settings }
+      settings: { ...this.state.settings },
+      tailscaleUrl: null,
+      tailscaleActive: false
     }
   }
 

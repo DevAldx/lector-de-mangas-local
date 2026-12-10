@@ -58,6 +58,8 @@ export interface LibraryState {
   collections: Collection[]
   history: HistoryEntry[]
   settings: Settings
+  tailscaleUrl: string | null
+  tailscaleActive: boolean
 }
 
 export interface PageMeta {
