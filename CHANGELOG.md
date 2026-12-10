@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
 ### Añadido
 
 - Próximas mejoras y correcciones.
