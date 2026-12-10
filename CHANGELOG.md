@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-09
+
 ### Añadido
 
 - Capturas reales de la app de PC en `docs/screenshots/` y guía de instalación del cliente iOS en `docs/instalar-ios.md`.
