@@ -78,6 +78,15 @@ struct SettingsView: View {
                     }
                 }
 
+                // Versión de la app
+                HStack {
+                    Text("Versión")
+                    Spacer()
+                    Text("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"))")
+                        .foregroundStyle(.secondary)
+                        .font(.caption.monospaced())
+                }
+
                 if library.tailscaleActive, let url = library.tailscaleUrl {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
