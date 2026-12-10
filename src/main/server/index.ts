@@ -352,11 +352,13 @@ export class LibraryServer {
     let tailscaleUrl: string | null = null
     for (const entries of Object.values(networkInterfaces())) {
       for (const entry of entries ?? []) {
-        if (entry.family === 'IPv4' && !entry.internal) {
+        if (entry.family !== 'IPv4') continue
+        const isTailscale = this.isTailscaleIP(entry.address)
+        // Aceptar: IPv4 no interna O IPv4 Tailscale (aunque sea 'internal' para Node.js)
+        if (!entry.internal || isTailscale) {
           const url = `http://${entry.address}:${this.config.port}`
           urls.add(url)
-          // Tailscale usa rango 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
-          if (this.isTailscaleIP(entry.address)) {
+          if (isTailscale) {
             tailscaleUrl = url
           }
         }
