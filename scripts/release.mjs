@@ -19,6 +19,7 @@ if (status) {
 const packageUrl = new URL('../package.json', import.meta.url)
 const lockUrl = new URL('../package-lock.json', import.meta.url)
 const changelogUrl = new URL('../CHANGELOG.md', import.meta.url)
+const pbxprojUrl = new URL('../ios/MangaReader/MangaReader.xcodeproj/project.pbxproj', import.meta.url)
 
 const pkg = JSON.parse(readFileSync(packageUrl, 'utf8'))
 const lock = JSON.parse(readFileSync(lockUrl, 'utf8'))
@@ -70,6 +71,10 @@ const before = changelog.slice(0, unreleasedIndex)
 const after = nextSection === -1 ? '' : changelog.slice(nextSection + 1)
 const updatedChangelog = `${before}${unreleasedHeading}\n\n## [${next}] - ${date}\n\n${unreleasedBody}\n\n${after}`
 
+const pbxproj = readFileSync(pbxprojUrl, 'utf8')
+const [major, minor, patch] = next.split('.').map(Number)
+const buildNumber = String(major * 10000 + minor * 100 + patch)
+
 pkg.version = next
 lock.version = next
 if (lock.packages?.['']) lock.packages[''].version = next
@@ -77,10 +82,25 @@ if (lock.packages?.['']) lock.packages[''].version = next
 writeFileSync(packageUrl, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8')
 writeFileSync(lockUrl, `${JSON.stringify(lock, null, 2)}\n`, 'utf8')
 writeFileSync(changelogUrl, updatedChangelog, 'utf8')
+writeFileSync(
+  pbxprojUrl,
+  pbxproj
+    .replace(/MARKETING_VERSION = \d+\.\d+\.\d+;/g, `MARKETING_VERSION = ${next};`)
+    .replace(/CURRENT_PROJECT_VERSION = \d+;/g, `CURRENT_PROJECT_VERSION = ${buildNumber};`),
+  'utf8'
+)
 
-execFileSync('git', ['add', 'package.json', 'package-lock.json', 'CHANGELOG.md'], {
-  stdio: 'inherit'
-})
+execFileSync(
+  'git',
+  [
+    'add',
+    'package.json',
+    'package-lock.json',
+    'CHANGELOG.md',
+    'ios/MangaReader/MangaReader.xcodeproj/project.pbxproj'
+  ],
+  { stdio: 'inherit' }
+)
 execFileSync('git', ['commit', '-m', `chore(release): v${next}`], { stdio: 'inherit' })
 execFileSync('git', ['tag', '-a', `v${next}`, '-m', `Manga Reader v${next}`], {
   stdio: 'inherit'

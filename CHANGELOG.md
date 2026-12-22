@@ -6,6 +6,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- Versionado visible del cliente iOS: el IPA se llama `MangaReader-X.Y.Z-unsigned.ipa`, la app aparece en el iPhone como «Manga Reader X.Y.Z» y Ajustes muestra la versión y build sincronizados con el release.
+- `scripts/release.mjs` actualiza automáticamente `MARKETING_VERSION` y `CURRENT_PROJECT_VERSION` del proyecto iOS en cada salto de versión.
+
 ## [0.6.2] - 2026-12-09
 
 ### Añadido

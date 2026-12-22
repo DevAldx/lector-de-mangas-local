@@ -48,20 +48,25 @@ jobs:
           APP=build/DerivedData/Build/Products/Release-iphoneos/MangaReader.app
           test -d "$APP"
 
-          rm -rf Payload MangaReader-unsigned.ipa
+          VERSION=$(node -p "require('./package.json').version")
+          IPA="MangaReader-${VERSION}-unsigned.ipa"
+
+          rm -rf Payload "$IPA"
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry MangaReader-unsigned.ipa Payload
+          zip -qry "$IPA" Payload
 
           echo "--- binario ---"
           lipo -info Payload/MangaReader.app/MangaReader
           echo "--- identificador ---"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/MangaReader.app/Info.plist
-          echo "--- versión ---"
+          echo "--- nombre y versión ---"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' Payload/MangaReader.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/MangaReader.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Payload/MangaReader.app/Info.plist
           echo "--- tamaño y hash ---"
-          ls -lh MangaReader-unsigned.ipa
-          shasum -a 256 MangaReader-unsigned.ipa
+          ls -lh "$IPA"
+          shasum -a 256 "$IPA"
 
           echo "::notice::IPA sin firmar generado. Fírmalo con tu Apple ID en Sideloadly para instalarlo en el iPhone."
 
@@ -95,10 +100,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          VERSION=$(node -p "require('./package.json').version")
+          IPA="MangaReader-${VERSION}-unsigned.ipa"
           for attempt in $(seq 1 30); do
             if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-              gh release upload "$GITHUB_REF_NAME" MangaReader-unsigned.ipa --clobber
-              echo "IPA adjunto al release $GITHUB_REF_NAME"
+              gh release upload "$GITHUB_REF_NAME" "$IPA" --clobber
+              echo "IPA adjunto al release $GITHUB_REF_NAME: $IPA"
               exit 0
             fi
             echo "Release $GITHUB_REF_NAME aún no disponible (intento $attempt/30)..."
@@ -109,10 +116,13 @@ jobs:
 
       - name: Guardar IPA sin firmar
         if: success()
-        uses: actions/upload-artifact@v4
+        shell: bash
+        run: echo "IPA_NAME=MangaReader-$(node -p "require('./package.json').version")-unsigned.ipa" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: MangaReader-unsigned-ipa
-          path: MangaReader-unsigned.ipa
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_NAME }}
           if-no-files-found: error
           retention-days: 14
 

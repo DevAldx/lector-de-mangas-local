@@ -63,8 +63,10 @@ cuenta de Apple normal desde Windows e instalar por USB; no hace falta un Mac.
 
 Resumen:
 
-1. Descarga `MangaReader-unsigned.ipa` desde la última
-   [release](https://github.com/DevAldx/lector-de-mangas-local/releases).
+1. Descarga `MangaReader-X.Y.Z-unsigned.ipa` desde la última
+   [release](https://github.com/DevAldx/lector-de-mangas-local/releases). El
+   nombre del IPA, el de la app en el iPhone (`Manga Reader X.Y.Z`) y la versión
+   en Ajustes incluyen todos la versión del release.
 2. En Windows instala los controladores de Apple (iTunes clásico descargado de
    apple.com) y [Sideloadly](https://sideloadly.io/).
 3. Conecta el iPhone por USB y confía en el PC.

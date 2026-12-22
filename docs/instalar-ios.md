@@ -18,7 +18,12 @@ gratuito desde Windows (o desde un Mac). Con una cuenta gratuita la app caduca a
 
 1. Abre la página de releases:
    <https://github.com/DevAldx/lector-de-mangas-local/releases>
-2. En la última versión, descarga **`MangaReader-unsigned.ipa`**.
+2. En la última versión, descarga **`MangaReader-X.Y.Z-unsigned.ipa`** (por ejemplo
+   `MangaReader-0.6.3-unsigned.ipa`).
+
+El nombre del archivo, el nombre de la app en la pantalla de inicio
+(`Manga Reader X.Y.Z`) y la versión en Ajustes coinciden con la versión del
+release, para que sepas siempre qué build tienes instalada.
 
 Guarda el archivo en una carpeta fácil de encontrar, por ejemplo el Escritorio.
 
@@ -31,7 +36,8 @@ Guarda el archivo en una carpeta fácil de encontrar, por ejemplo el Escritorio.
 ## 3. Firmar e instalar con Sideloadly
 
 1. Abre **Sideloadly**.
-2. Arrastra `MangaReader-unsigned.ipa` a la ventana, o pulsa el icono del IPA y selecciónalo.
+2. Arrastra `MangaReader-X.Y.Z-unsigned.ipa` a la ventana, o pulsa el icono del IPA y selecciónalo
+   (borra antes cualquier IPA antiguo que quede cargado en Sideloadly).
 3. Comprueba que el dispositivo del iPhone aparece en **iDevice**.
 4. Escribe tu **Apple ID** en el campo correspondiente.
 5. Pulsa **Start**.
@@ -58,15 +64,16 @@ La app del iPhone lee la biblioteca del PC, así que el PC debe estar encendido 
 servidor local activo:
 
 1. En la app del PC, abre **Ajustes → Servidor local** y pulsa **Iniciar**.
-2. Anota la **URL** (por ejemplo `http://192.168.1.40:47821`) y el **token**.
-3. Asegúrate de que el iPhone y el PC están en la **misma red Wi-Fi**.
-4. En la app del iPhone, abre la configuración de conexión e introduce la URL y el token.
-5. Pulsa **Conectar**. La biblioteca aparecerá y el progreso se sincronizará.
+2. Anota la **URL** y el **token** (botón *Copiar* junto a cada uno).
+3. Si tienes **Tailscale** activo en el PC, usa la URL `http://100.x.x.x:47821`: funciona
+   en datos móviles y en cualquier red. Si no, conecta ambos dispositivos a la misma Wi-Fi.
+4. En la app del iPhone, abre **Ajustes → Servidor**, introduce la URL y el token
+   (o pulsa **Usar Tailscale** si aparece el badge verde) y pulsa **Conectar**.
+5. La biblioteca aparecerá y el progreso se sincronizará.
 
-> Si no conecta: comprueba que el servidor está encendido, que el puerto coincide, que el
-> firewall de Windows permite la conexión en red privada y que no estás en una red de
-> invitados que aísle los dispositivos. El servidor solo funciona en la red local, no
-> fuera de casa.
+> Si no conecta: comprueba que el servidor está encendido, que la URL y el token son los
+> actuales y que el iPhone tiene instalado el IPA de la última versión (el nombre de la app
+> en la pantalla de inicio y la versión en Ajustes lo indican).
 
 ## Caducidad y actualizaciones
 
